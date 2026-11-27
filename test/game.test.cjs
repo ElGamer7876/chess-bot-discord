@@ -1,0 +1,85 @@
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const { newGame, play, position, expire, snapshot } = require('../server/game.mjs');
+
+function match() {
+    return { id: '1', white_uid: '1', white_name: 'Ana', black_uid: '2', black_name: 'Luis', state: newGame(5, 2) };
+}
+
+test('the challenged player accepts and both interfaces share history and clocks', () => {
+    const game = match();
+    assert.throws(() => play(game, '1', 'accept', null, 1000), /rival/);
+    assert.throws(() => play(game, '3', 'accept', null, 1000), /otros jugadores/);
+    play(game, '2', 'accept', null, 1000);
+    assert.throws(() => play(game, '2', 'move', 'e5', 1500), /turno/);
+    assert.throws(() => play(game, '1', 'move', 'e2e5', 2000), /legal/);
+    play(game, '1', 'move', 'e2e4', 3000);
+    play(game, '2', 'move', 'e5', 4000);
+    const saved = JSON.parse(JSON.stringify(game));
+    const view = snapshot(saved, 6000);
+    assert.deepEqual(view.history, ['e4', 'e5']);
+    assert.equal(view.whiteMs, 298000);
+    assert.equal(view.blackMs, 301000);
+    assert.match(view.pgn, /1\. e4 e5/);
+});
+
+test('checkmate produces a stable result and PGN', () => {
+    const game = match();
+    play(game, '2', 'accept', null, 1000);
+    for (const [index, move] of ['f3', 'e5', 'g4', 'Qh4#'].entries()) {
+        play(game, index % 2 ? '2' : '1', 'move', move, 1100 + index * 100);
+    }
+    const view = snapshot(game, 3000);
+    assert.equal(view.status, 'finished');
+    assert.equal(view.result, '0-1');
+    assert.match(view.pgn, /Qh4# 0-1/);
+});
+
+test('repetition can be claimed and five occurrences end a game', () => {
+    for (const cycles of [2, 4]) {
+        const game = match();
+        play(game, '2', 'accept', null, 1000);
+        for (let cycle = 0; cycle < cycles; cycle++) {
+            for (const [index, move] of ['Nf3', 'Nf6', 'Ng1', 'Ng8'].entries()) {
+                play(game, index % 2 ? '2' : '1', 'move', move, 1100 + cycle * 400 + index * 100);
+            }
+        }
+        if (cycles === 2) {
+            assert.equal(game.state.status, 'active');
+            play(game, '1', 'claim', null, 2000);
+        }
+        assert.equal(game.state.result, '1/2-1/2');
+    }
+});
+
+test('the clock expires after a restart and only the rival wins', () => {
+    const game = match();
+    play(game, '2', 'accept', null, 1000);
+    const restored = JSON.parse(JSON.stringify(game));
+    expire(restored.state, position(restored.state), 301000);
+    assert.equal(restored.state.whiteMs, 0);
+    assert.equal(restored.state.result, '0-1');
+});
+
+test('the engine restores stored SAN and accepts castling, en passant and promotion', () => {
+    const castle = match();
+    castle.state = { ...castle.state, status: 'active', startedAt: 1000,
+        history: ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Nf6'] };
+    play(castle, '1', 'move', 'e1g1', 1100);
+    assert.equal(castle.state.history.at(-1), 'O-O');
+    assert.match(snapshot(castle, 1100).fen, /RNBQ1RK1/);
+
+    const passant = match();
+    passant.state = { ...passant.state, status: 'active', startedAt: 1000,
+        history: ['e4', 'a6', 'e5', 'd5'] };
+    play(passant, '1', 'move', 'e5d6', 1100);
+    assert.equal(passant.state.history.at(-1), 'exd6');
+    assert.match(snapshot(passant, 1100).fen, /p2P4\/8/);
+
+    const promotion = match();
+    promotion.state = { ...promotion.state, status: 'active', startedAt: 1000,
+        history: ['a4', 'h5', 'a5', 'h4', 'a6', 'h3', 'axb7', 'hxg2'] };
+    play(promotion, '1', 'move', 'b7a8q', 1100);
+    assert.match(promotion.state.history.at(-1), /^bxa8=Q/);
+    assert.match(snapshot(promotion, 1100).fen, /^Qnbqkbnr/);
+});

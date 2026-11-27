@@ -1,0 +1,12 @@
+node_modules/
+.npm-cache/
+.test-runtime/
+.env
+.env.local
+public/activity-sdk.js
+public/source/
+bot-status.json
+bot-config.json
+.chess-bot-secret
+info_please_no_read.txt
+Nuevo Documento de texto.txt

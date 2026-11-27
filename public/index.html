@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f4f1e8">
+    <title>Chess Bot · Ajedrez en Discord</title>
+    <script src="/theme.js"></script>
+    <link rel="stylesheet" href="/styles.css">
+    <script type="module" src="/app.js"></script>
+</head>
+<body>
+    <header class="top">
+        <nav class="shell" aria-label="Navegación principal">
+            <a class="wordmark" href="/">Chess Bot</a>
+            <div class="links">
+                <a href="/status">Estado</a>
+                <button type="button" id="theme-toggle" aria-label="Modo oscuro" aria-pressed="false">Tema oscuro</button>
+                <a id="top-login" href="/auth/login">Entrar</a>
+                <span id="profile" hidden></span>
+            </div>
+        </nav>
+    </header>
+    <main class="shell">
+        <section id="home">
+            <div class="hero">
+                <div>
+                    <p class="eyebrow">Ajedrez en Discord</p>
+                    <h1>Una partida, dentro y fuera de Discord.</h1>
+                    <p>Reta a alguien con su UID o con <code>/ajedrez retar</code>. Sigue la partida en el chat, en la Actividad o en este tablero.</p>
+                    <a class="primary" id="login" href="/auth/login">Entrar con Discord</a>
+                    <p id="activity-login" role="status" hidden>Conectando con Discord…</p>
+                </div>
+                <div id="preview-board" class="board demo" aria-hidden="true"></div>
+            </div>
+            <div class="below">
+                <section class="panel" id="challenge-panel" hidden>
+                    <h2>Retar a un jugador</h2>
+                    <form id="challenge">
+                        <label for="rival-uid">UID de tu rival</label>
+                        <input id="rival-uid" required inputmode="numeric" pattern="[1-9][0-9]{0,18}" placeholder="Ej. 1">
+                        <div class="form-row challenge-clock">
+                            <label for="challenge-minutes">Minutos por jugador
+                                <input id="challenge-minutes" type="number" min="1" max="180" value="10" required>
+                            </label>
+                            <label for="challenge-increment">Incremento en segundos
+                                <input id="challenge-increment" type="number" min="0" max="60" value="5" required>
+                            </label>
+                        </div>
+                        <button type="submit">Enviar reto</button>
+                        <p class="error" id="challenge-error" role="alert"></p>
+                    </form>
+                </section>
+                <section class="panel">
+                    <h2>Buscar partida</h2>
+                    <form id="lookup">
+                        <label for="game-id">Número de partida</label>
+                        <div class="form-row">
+                            <input id="game-id" required inputmode="numeric" pattern="[1-9][0-9]{0,18}" placeholder="Ej. 1">
+                            <button type="submit">Ver partida</button>
+                        </div>
+                    </form>
+                </section>
+                <section class="panel">
+                    <h2>Mis partidas</h2>
+                    <ul id="recent" class="plain"><li>Entra con Discord para ver tus partidas.</li></ul>
+                </section>
+            </div>
+        </section>
+        <section id="game" hidden>
+            <div class="heading-row"><h1 id="game-title">Partida</h1><a href="/">Mis partidas</a></div>
+            <div class="game-layout">
+                <div>
+                    <div id="black" class="player"></div>
+                    <div id="board" class="board" aria-label="Tablero de ajedrez"></div>
+                    <div id="white" class="player"></div>
+                </div>
+                <section class="panel">
+                    <h2>Jugadas</h2>
+                    <p id="game-state" role="status"></p>
+                    <ol class="moves" id="moves"></ol>
+                    <form id="move-form" hidden>
+                        <label for="move">Jugada</label>
+                        <div class="form-row">
+                            <input id="move" maxlength="30" required autocomplete="off" placeholder="Nf3 o g1f3">
+                            <button type="submit">Mover</button>
+                        </div>
+                    </form>
+                    <label id="promotion-control" hidden>Promoción
+                        <select id="promotion"><option value="q">Dama</option><option value="r">Torre</option><option value="b">Alfil</option><option value="n">Caballo</option></select>
+                    </label>
+                    <div class="actions">
+                        <button data-action="accept" hidden>Aceptar</button>
+                        <button data-action="decline" hidden>Rechazar</button>
+                        <button data-action="cancel" hidden>Cancelar</button>
+                        <button data-action="draw" hidden>Ofrecer tablas</button>
+                        <button data-action="claim" hidden>Reclamar tablas</button>
+                        <button data-action="resign" hidden>Rendirse</button>
+                        <a id="download" hidden>Descargar PGN</a>
+                    </div>
+                    <p id="game-error" class="error" role="alert"></p>
+                </section>
+            </div>
+        </section>
+        <section id="status" hidden>
+            <p class="eyebrow">Chess Bot</p>
+            <h1>Estado del servicio</h1>
+            <p id="status-description" role="status">Consultando los servicios…</p>
+            <dl class="panel services">
+                <div><dt>Sitio web</dt><dd id="web-state">Disponible</dd></div>
+                <div><dt>API de partidas</dt><dd id="api-state">Consultando</dd></div>
+                <div><dt>Base de datos</dt><dd id="database-state">Consultando</dd></div>
+                <div><dt>Bot de Discord</dt><dd id="bot-state">Consultando</dd></div>
+            </dl>
+            <p id="last-bot"></p>
+        </section>
+    </main>
+    <footer class="shell">
+        <a href="/">Chess Bot</a>
+        <div class="footer-links">
+            <a href="/terminos">Términos de servicio</a>
+            <a href="/condiciones">Condiciones de uso</a>
+            <a href="https://github.com/ElGamer7876/chess-bot-discord">Código fuente en GitHub</a>
+        </div>
+    </footer>
+</body>
+</html>

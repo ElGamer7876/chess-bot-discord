@@ -1,0 +1,209 @@
+const express = require('express');
+const { join } = require('node:path');
+const { randomBytes, createHmac, timingSafeEqual } = require('node:crypto');
+const { db, initialize, player, changeGame, readGame, recentGames } = require('./store.cjs');
+const { GameError } = require('./game.mjs');
+
+const app = express();
+const root = join(__dirname, '..', 'public');
+const origin = new URL(process.env.PUBLIC_ORIGIN || 'https://chess.bot.j8.cl');
+const clientId = process.env.DISCORD_CLIENT_ID || '1316515282549866578';
+const clientSecret = process.env.DISCORD_CLIENT_SECRET;
+const botSecret = process.env.CHESS_BOT_SECRET;
+const sessionSecret = process.env.SESSION_SECRET;
+const production = origin.protocol === 'https:';
+const redirectUri = new URL('/auth/callback', origin).href;
+const cookieOptions = { httpOnly: true, secure: production, sameSite: 'lax', path: '/' };
+const upstream = 'https://discord.com/api/v10';
+const sessionDuration = 8 * 60 * 60 * 1000;
+
+function equal(left, right) {
+    if (typeof left !== 'string' || typeof right !== 'string' || !right) return false;
+    const a = Buffer.from(left);
+    const b = Buffer.from(right);
+    return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function cookie(req, name) {
+    return req.headers.cookie?.split(';').map(value => value.trim())
+        .find(value => value.startsWith(name + '='))?.slice(name.length + 1);
+}
+
+function sign(payload) {
+    return createHmac('sha256', sessionSecret).update(payload).digest('base64url');
+}
+
+function createSession(user) {
+    const payload = Buffer.from(JSON.stringify({ user, expires: Date.now() + sessionDuration })).toString('base64url');
+    return payload + '.' + sign(payload);
+}
+
+function session(req) {
+    if (!sessionSecret) return null;
+    const value = req.headers.authorization?.match(/^Bearer (\S+)$/)?.[1] || cookie(req, 'chess_session');
+    if (!value || value.length > 2048) return null;
+    const [payload, signature, extra] = value.split('.');
+    if (extra || !equal(signature, sign(payload))) return null;
+    try {
+        const data = JSON.parse(Buffer.from(payload, 'base64url'));
+        return data.expires > Date.now() ? data.user : null;
+    } catch {
+        return null;
+    }
+}
+
+function requireSession(req) {
+    const user = session(req);
+    if (!user) throw new GameError('Inicia sesión con Discord para jugar.', 401);
+    return user;
+}
+
+function identity(discord) {
+    return { id: discord.id, name: discord.global_name || discord.username };
+}
+
+async function authorize(code, redirect) {
+    if (!clientSecret || !sessionSecret) throw new GameError('El inicio de sesión está pendiente de configuración.', 503);
+    if (typeof code !== 'string' || !code.length || code.length > 1024) {
+        throw new GameError('Discord no devolvió un código válido.');
+    }
+    const body = new URLSearchParams({
+        client_id: clientId, client_secret: clientSecret, grant_type: 'authorization_code', code,
+    });
+    if (redirect) body.set('redirect_uri', redirectUri);
+    const exchange = await fetch(upstream + '/oauth2/token', { method: 'POST', body, signal: AbortSignal.timeout(10000) });
+    if (!exchange.ok) throw new GameError('Discord no pudo validar esta sesión.', 401);
+    const { access_token: accessToken } = await exchange.json();
+    const profile = await fetch(upstream + '/users/@me', {
+        headers: { Authorization: 'Bearer ' + accessToken }, signal: AbortSignal.timeout(10000),
+    });
+    if (!profile.ok) throw new GameError('Discord no pudo confirmar tu identidad.', 401);
+    const user = identity(await profile.json());
+    return { accessToken, token: createSession({ id: user.id }), profile: await player(db, user) };
+}
+
+const asyncRoute = fn => (req, res, next) => Promise.resolve().then(() => fn(req, res)).catch(next);
+
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Referrer-Policy', 'same-origin');
+    res.set('Content-Security-Policy', "default-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors https://discord.com https://*.discord.com https://discordapp.com https://*.discordapp.com https://*.discordsays.com");
+    if (req.path.startsWith('/api/') || req.path.startsWith('/auth/')) res.set('Cache-Control', 'no-store');
+    next();
+});
+app.use(express.json({ limit: '12kb' }));
+
+app.get('/auth/login', (req, res) => {
+    const state = randomBytes(32).toString('base64url');
+    res.cookie('chess_state', state, { ...cookieOptions, maxAge: 10 * 60 * 1000 });
+    res.cookie('chess_return', safeReturn(req.query.next), { ...cookieOptions, maxAge: 10 * 60 * 1000 });
+    const query = new URLSearchParams({
+        client_id: clientId, response_type: 'code', scope: 'identify', redirect_uri: redirectUri, state,
+    });
+    res.redirect('https://discord.com/oauth2/authorize?' + query);
+});
+
+app.get('/auth/callback', asyncRoute(async (req, res) => {
+    if (!equal(req.query.state, cookie(req, 'chess_state'))) throw new GameError('La sesión de Discord ha caducado.', 401);
+    res.clearCookie('chess_state', cookieOptions);
+    res.clearCookie('chess_return', cookieOptions);
+    const auth = await authorize(req.query.code, true);
+    res.cookie('chess_session', auth.token, { ...cookieOptions, maxAge: sessionDuration });
+    res.redirect(safeReturn(cookie(req, 'chess_return')?.replaceAll('%2F', '/')));
+}));
+
+function safeReturn(path) {
+    return typeof path === 'string' && /^\/partidas\/[1-9][0-9]{0,18}$/.test(path) ? path : '/';
+}
+
+app.get('/api/config', (_req, res) => res.json({ clientId }));
+app.post('/api/activity/session', asyncRoute(async (req, res) => res.json(await authorize(req.body?.code, false))));
+app.get('/api/me', asyncRoute(async (req, res) => res.json(await player(db, requireSession(req)))));
+app.get('/api/games', asyncRoute(async (req, res) => {
+    const current = await player(db, requireSession(req));
+    res.json(await recentGames(current.uid));
+}));
+app.post('/api/games', asyncRoute(async (req, res) => {
+    const user = requireSession(req);
+    if (!req.is('application/json') || typeof req.body?.rivalUid !== 'string') {
+        throw new GameError('Introduce el UID de tu rival.');
+    }
+    const { rivalUid, minutes, increment, requestId } = req.body;
+    res.status(201).json(await changeGame(user, { operation: 'challenge', rivalUid, minutes, increment, requestId }));
+}));
+app.get('/api/games/:id', asyncRoute(async (req, res) => {
+    const current = session(req);
+    const profile = current ? await player(db, current) : null;
+    res.json(await readGame(req.params.id, profile?.uid));
+}));
+app.post('/api/games/:id', asyncRoute(async (req, res) => {
+    if (!req.is('application/json') || !req.body || req.body.operation === 'challenge') {
+        throw new GameError('Acción de partida inválida.');
+    }
+    res.json(await changeGame(requireSession(req), req.body, req.params.id));
+}));
+
+app.use('/api/bot', (req, res, next) => {
+    if (!equal(req.headers.authorization, botSecret && 'Bearer ' + botSecret)) {
+        return res.status(401).json({ error: 'Acceso denegado.' });
+    }
+    next();
+});
+app.post('/api/bot/profile', asyncRoute(async (req, res) => {
+    res.json(await player(db, req.body?.actor));
+}));
+app.post('/api/bot/game', asyncRoute(async (req, res) => {
+    const { actor, id, ...input } = req.body || {};
+    if (typeof actor?.name !== 'string') throw new GameError('Identidad de Discord inválida.');
+    if (input.operation === 'view') {
+        const profile = await player(db, actor);
+        return res.json(await readGame(id, profile.uid));
+    }
+    if (input.operation === 'challenge') return res.json(await changeGame(actor, input));
+    res.json(await changeGame(actor, input, id));
+}));
+app.post('/api/bot/heartbeat', asyncRoute(async (req, res) => {
+    if (typeof req.body?.connected !== 'boolean') throw new GameError('Estado inválido.');
+    await db.query(`INSERT INTO service_heartbeats (service, connected) VALUES ('discord', $1)
+        ON CONFLICT (service) DO UPDATE SET connected = excluded.connected, observed_at = now()`, [req.body.connected]);
+    res.sendStatus(204);
+}));
+app.get('/api/status', asyncRoute(async (_req, res) => {
+    let database = 'operational';
+    let bot = 'unknown';
+    let observedAt = null;
+    try {
+        const { rows } = await db.query(`SELECT connected, observed_at, now() - observed_at < interval '90 seconds' AS fresh
+            FROM service_heartbeats WHERE service = 'discord'`);
+        if (rows[0]) {
+            observedAt = rows[0].observed_at;
+            bot = rows[0].fresh && rows[0].connected ? 'operational' : 'unavailable';
+        }
+    } catch {
+        database = 'unavailable';
+    }
+    res.json({ api: 'operational', database, bot, observedAt, checkedAt: new Date().toISOString() });
+}));
+
+app.get('/partidas/:id', (_req, res) => res.sendFile(join(root, 'index.html')));
+app.get('/status', (_req, res) => res.sendFile(join(root, 'index.html')));
+app.get('/terminos', (_req, res) => res.sendFile(join(root, 'terminos.html')));
+app.get('/condiciones', (_req, res) => res.sendFile(join(root, 'condiciones.html')));
+app.use(express.static(root));
+app.use((error, _req, res, _next) => {
+    const status = Number.isInteger(error.status) && error.status >= 400 ? error.status : 500;
+    if (status >= 500) console.error(error.message);
+    res.status(status).json({ error: error instanceof GameError ? error.message : 'El servicio no pudo completar la solicitud.' });
+});
+
+if (require.main === module) {
+    app.listen(Number(process.env.PORT || 3000), process.env.HOST || '127.0.0.1');
+    const prepare = () => initialize().catch(error => {
+        console.error('PostgreSQL no está disponible:', error.message);
+        setTimeout(prepare, 15000).unref();
+    });
+    prepare();
+}
+
+module.exports = app;

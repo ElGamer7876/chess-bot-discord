@@ -1,0 +1,28 @@
+{
+  "name": "chess-bot",
+  "version": "1.0.0",
+  "description": "Ajedrez para la aplicación de Discord existente y su tablero web",
+  "main": "server/index.cjs",
+  "scripts": {
+    "start": "node --env-file=.env server/index.cjs",
+    "build": "esbuild activity/sdk.js --bundle --minify --format=esm --outfile=public/activity-sdk.js",
+    "test": "node --test"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "node": ">=20.19"
+  },
+  "type": "commonjs",
+  "dependencies": {
+    "@discord/embedded-app-sdk": "^2.5.0",
+    "chessops": "0.14.2",
+    "express": "^5.3.0",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}
