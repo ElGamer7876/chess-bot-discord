@@ -5,6 +5,8 @@ const pieces = { k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 
 const startFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const gamePath = /^\/(?:games|partidas)\/([1-9]\d*)\/?$/;
 const statusPath = /^\/status\/?$/;
+const playerPath = /^\/players\/([1-9]\d*)\/?$/;
+const settingsPath = /^\/settings\/?$/;
 const activityParams = new URLSearchParams(location.search);
 const embedded = window.parent !== window && activityParams.has('frame_id');
 const activitySessionKey = 'chess-activity:' + (activityParams.get('instance_id') || activityParams.get('frame_id'));
@@ -31,6 +33,9 @@ let gameId;
 let routeVersion = 0;
 let routeTimers = [];
 let showLobbyFragment;
+let account;
+let accountError;
+let authFinished = false;
 
 async function api(path, body) {
     const headers = {};
@@ -89,8 +94,11 @@ function selectSquare(square, piece, ownColor) {
         moveOnBoard(selection, square);
         selection = null;
     }
+    const destinations = selection && account?.preferences.legalMoves !== false ?
+        boardLibrary?.boardSettings(game.fen, true).movable.dests.get(selection) : null;
     for (const button of byId('board').children) {
         button.setAttribute('aria-pressed', String(button.dataset.square === selection));
+        button.toggleAttribute('data-legal', !!destinations?.includes(button.dataset.square));
     }
 }
 
@@ -119,7 +127,9 @@ function renderLichessBoard(position) {
         ...boardLibrary.boardSettings(position.fen, canMove() && !sending),
         premovable: { enabled: false },
         drawable: { enabled: false },
+        animation: { enabled: account?.preferences.animation !== false },
     };
+    config.movable.showDests = account?.preferences.legalMoves !== false;
     if (lichessBoard) lichessBoard.set(config);
     else {
         config.movable.events = { after: moveOnBoard };
@@ -290,6 +300,7 @@ async function getGame(showErrors = true) {
 
 async function act(operation, move) {
     if (sending || !game) return;
+    if (operation === 'resign' && account?.preferences.confirmResign && !window.confirm('Resign from this game?')) return;
     const version = routeVersion;
     const path = '/api/games/' + gameId;
     sending = true;
@@ -433,10 +444,11 @@ function peopleList(container, people, emptyText) {
         const row = document.createElement('li');
         const identity = document.createElement('div');
         identity.className = 'person-identity';
-        const name = document.createElement('strong');
+        const name = document.createElement('a');
         const info = document.createElement('small');
         const statuses = { friend: 'Friend', outgoing: 'Request sent', incoming: 'Incoming request' };
         name.textContent = person.name;
+        name.href = internalPath('/players/' + person.uid);
         info.textContent = 'UID ' + person.uid + (person.relationship ? ' · ' + statuses[person.relationship] : '');
         identity.append(name, info);
         const actions = document.createElement('div');
@@ -501,21 +513,129 @@ async function editFriendship(uid, operation, button) {
     }
 }
 
+function showRatings(container, ratings) {
+    container.replaceChildren(...ratings.map(rating => {
+        const row = document.createElement('div');
+        const category = document.createElement('dt');
+        const value = document.createElement('dd');
+        category.textContent = titleCase(rating.category);
+        value.textContent = rating.elo;
+        value.title = rating.played + ' rated games';
+        row.append(category, value);
+        return row;
+    }));
+}
+
 async function updateRatings() {
     try {
-        const ratings = await api('/api/me/ratings');
-        byId('ratings').replaceChildren(...ratings.map(rating => {
-            const row = document.createElement('div');
-            const category = document.createElement('dt');
-            const value = document.createElement('dd');
-            category.textContent = titleCase(rating.category);
-            value.textContent = rating.elo;
-            value.title = rating.played + ' rated games';
-            row.append(category, value);
-            return row;
-        }));
+        showRatings(byId('ratings'), await api('/api/me/ratings'));
     } catch (error) {
         byId('ratings-error').textContent = error.message;
+    }
+}
+
+function applyAccount(data) {
+    account = data;
+    const { preferences } = data;
+    document.documentElement.dataset.coordinates = preferences.coordinates ? 'on' : 'off';
+    window.dispatchEvent(new CustomEvent('chess:display', { detail: preferences }));
+    choosePace(preferences.pace);
+    byId('challenge-rated').value = preferences.rated ? 'rated' : 'casual';
+    if (game) {
+        boardKey = '';
+        showGame(game);
+    }
+}
+
+function showSettings() {
+    const note = byId('settings-message');
+    const form = byId('settings-form');
+    form.hidden = !account;
+    note.hidden = !!account;
+    if (!account) {
+        note.textContent = !authFinished ? 'Loading settings…' :
+            accountError || (embedded ? 'Connect this Activity to Discord to change settings.' : 'Sign in with Discord to change settings.');
+        return;
+    }
+    if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView({ block: 'start' });
+}
+
+function fillSettings(data) {
+    const form = byId('settings-form');
+    form.elements.namedItem('bio').value = data.bio;
+    for (const [key, value] of Object.entries(data.preferences)) {
+        const control = form.elements.namedItem(key);
+        if (control.type === 'checkbox') control.checked = value;
+        else control.value = value;
+    }
+}
+
+function setupSettings() {
+    const form = byId('settings-form');
+    byId('settings-pace').replaceChildren(...Array.from(byId('challenge-pace').options)
+        .filter(option => option.value !== 'custom').map(option => option.cloneNode(true)));
+    form.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (!account) return;
+        const button = form.querySelector('button[type=submit]');
+        const message = byId('settings-feedback');
+        const values = new FormData(form);
+        const preferences = {};
+        for (const [key, value] of Object.entries(account.preferences)) {
+            preferences[key] = typeof value === 'boolean' ? values.has(key) : values.get(key);
+        }
+        button.disabled = true;
+        message.textContent = '';
+        try {
+            const saved = await api('/api/me/settings', { bio: values.get('bio'), preferences });
+            applyAccount(saved);
+            fillSettings(saved);
+            message.textContent = 'Settings saved.';
+        } catch (error) {
+            message.textContent = error.message;
+        } finally {
+            button.disabled = false;
+        }
+    });
+}
+
+let playerRequest = 0;
+async function displayProfile(uid) {
+    const request = ++playerRequest;
+    const note = byId('profile-message');
+    const record = byId('profile-record');
+    const bio = byId('profile-bio');
+    const edit = byId('edit-profile');
+    const games = byId('profile-games-panel');
+    byId('profile-name').textContent = 'Player profile';
+    byId('profile-uid').textContent = '';
+    byId('profile-ratings').replaceChildren();
+    note.hidden = false;
+    note.textContent = 'Loading profile…';
+    record.hidden = bio.hidden = edit.hidden = games.hidden = true;
+    try {
+        const data = await api('/api/players/' + uid);
+        if (request !== playerRequest) return;
+        byId('profile-name').textContent = data.name;
+        byId('profile-uid').textContent = 'UID ' + data.uid;
+        bio.textContent = data.bio;
+        bio.hidden = !data.bio;
+        edit.hidden = profile?.uid !== data.uid;
+        record.replaceChildren(...Object.entries(data.record).map(([key, value]) => {
+            const item = document.createElement('div');
+            const title = document.createElement('dt');
+            const number = document.createElement('dd');
+            title.textContent = titleCase(key);
+            number.textContent = value;
+            item.append(title, number);
+            return item;
+        }));
+        record.hidden = games.hidden = false;
+        note.hidden = true;
+        showRatings(byId('profile-ratings'), data.ratings);
+        displayRecent(byId('profile-games'), data.games, 'No games to show.');
+    } catch (error) {
+        if (request === playerRequest) note.textContent = error.message;
     }
 }
 
@@ -619,21 +739,29 @@ function applyRoute() {
     routeTimers = [];
     const statusPage = statusPath.test(location.pathname);
     const nextGame = gamePath.exec(location.pathname)?.[1];
+    const viewPlayer = playerPath.exec(location.pathname)?.[1];
+    const settingsPage = settingsPath.test(location.pathname);
     if (nextGame !== gameId) {
         routeVersion++;
         gameId = nextGame;
         resetGameView();
     }
-    byId('home').hidden = !!(statusPage || gameId);
+    byId('home').hidden = !!(statusPage || gameId || viewPlayer || settingsPage);
     byId('status').hidden = !statusPage;
     byId('game').hidden = !gameId;
+    byId('player-profile').hidden = !viewPlayer;
+    byId('settings').hidden = !settingsPage;
+    if (!embedded) byId('top-login').href = '/auth/login?next=' + encodeURIComponent(location.pathname);
     if (statusPage) {
         updateStatus();
         routeTimers.push(setInterval(updateStatus, 5000));
     } else if (gameId) {
-        if (!embedded) byId('top-login').href = '/auth/login?next=' + encodeURIComponent(location.pathname);
         getGame(!embedded || !!profile);
         routeTimers.push(setInterval(() => getGame(!embedded || !!profile), 1500), setInterval(updateClocks, 250));
+    } else if (viewPlayer) {
+        displayProfile(viewPlayer);
+    } else if (settingsPage) {
+        showSettings();
     } else {
         showLobbyFragment();
         if (location.hash === '#friends-panel' && profile) byId('friends-panel').scrollIntoView();
@@ -658,6 +786,7 @@ async function initialize() {
     document.documentElement.dataset.boardFallback = '';
     board(byId('preview-board'), startFen, false);
     lobbyViews();
+    setupSettings();
     for (const button of byId('home').querySelectorAll('[data-pace]')) {
         button.addEventListener('click', () => {
             choosePace(button.dataset.pace);
@@ -672,7 +801,8 @@ async function initialize() {
             if (!link || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey ||
                 event.altKey || event.shiftKey || link.target || link.hasAttribute('download')) return;
             const url = new URL(link.href);
-            if (url.origin !== location.origin || !(url.pathname === '/' || statusPath.test(url.pathname) || gamePath.test(url.pathname))) return;
+            if (url.origin !== location.origin || !(url.pathname === '/' || statusPath.test(url.pathname) ||
+                gamePath.test(url.pathname) || playerPath.test(url.pathname) || settingsPath.test(url.pathname))) return;
             event.preventDefault();
             navigate(url.pathname + url.hash);
         });
@@ -703,12 +833,23 @@ async function initialize() {
         profile = embedded ? await activityProfile() : await api('/api/me');
         byId('login').hidden = byId('top-login').hidden = byId('activity-login').hidden = true;
         byId('profile').textContent = profile.name + ' · UID ' + profile.uid;
-        byId('profile').hidden = false;
+        byId('profile').href = internalPath('/players/' + profile.uid);
+        byId('profile').hidden = byId('settings-link').hidden = false;
         allowChallenges();
         enableSocial();
+        try {
+            const settings = await api('/api/me/settings');
+            applyAccount(settings);
+            fillSettings(settings);
+        } catch (error) {
+            accountError = error.message;
+        }
+        authFinished = true;
         if (game) showGame(game);
         applyRoute();
     } catch (error) {
+        authFinished = true;
+        if (settingsPath.test(location.pathname)) showSettings();
         if (embedded) {
             byId('activity-login').textContent = 'Could not connect to Discord. Close the Activity and try again.';
             byId('game-error').textContent = error.message;

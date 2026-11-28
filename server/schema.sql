@@ -4,6 +4,9 @@ CREATE TABLE IF NOT EXISTS players (
     name text NOT NULL
 );
 
+ALTER TABLE players ADD COLUMN IF NOT EXISTS bio text NOT NULL DEFAULT '';
+ALTER TABLE players ADD COLUMN IF NOT EXISTS preferences jsonb NOT NULL DEFAULT '{}';
+
 CREATE TABLE IF NOT EXISTS games (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     white_uid bigint NOT NULL REFERENCES players(uid),

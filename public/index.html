@@ -6,10 +6,10 @@
     <meta name="theme-color" content="#f4f1e8">
     <title>Chess on Discord</title>
     <link rel="icon" type="image/png" href="/assets/chess-icon.png">
-    <script src="/theme.js?v=2"></script>
-    <link rel="stylesheet" href="/styles.css?v=2">
+    <script src="/theme.js?v=3"></script>
+    <link rel="stylesheet" href="/styles.css?v=3">
     <link rel="stylesheet" href="/generated/board.css">
-    <script type="module" src="/app.js?v=2"></script>
+    <script type="module" src="/app.js?v=3"></script>
 </head>
 <body>
     <header class="top" id="top">
@@ -31,7 +31,8 @@
                     <svg class="action-icon" aria-hidden="true"><use href="/assets/actions.svg#theme"/></svg><span>Dark theme</span>
                 </button>
                 <a id="top-login" href="/auth/login">Sign in</a>
-                <span id="profile" hidden></span>
+                <a href="/" id="profile" hidden></a>
+                <a href="/settings" id="settings-link" hidden>Settings</a>
             </div>
         </nav>
     </header>
@@ -215,6 +216,90 @@
                 <div><dt>Discord bot</dt><dd id="bot-state">Checking</dd></div>
             </dl>
             <p id="last-bot"></p>
+        </section>
+        <section class="account-layout" id="player-profile" hidden>
+            <aside class="panel profile-ratings" aria-labelledby="profile-ratings-title">
+                <h2 id="profile-ratings-title">Ratings</h2>
+                <dl class="rating-list" id="profile-ratings"></dl>
+            </aside>
+            <div class="profile-main">
+                <section class="panel">
+                    <div class="profile-heading">
+                        <div><h1 id="profile-name">Player profile</h1><p id="profile-uid"></p></div>
+                        <a class="primary" id="edit-profile" href="/settings#profile-settings" hidden>Edit profile</a>
+                    </div>
+                    <p class="profile-bio" id="profile-bio" hidden></p>
+                    <dl class="profile-record" id="profile-record" hidden></dl>
+                    <p id="profile-message" role="status">Loading profile…</p>
+                </section>
+                <section class="panel" id="profile-games-panel" hidden>
+                    <h2>Recent games</h2>
+                    <ul class="plain" id="profile-games"></ul>
+                </section>
+            </div>
+        </section>
+        <section class="account-layout" id="settings" hidden>
+            <section class="account-menu panel" aria-label="Settings sections">
+                <a href="#profile-settings">Profile</a>
+                <a href="#display-settings">Board and display</a>
+                <a href="#play-settings">Game behavior</a>
+                <a href="#privacy-settings">Privacy</a>
+            </section>
+            <div class="panel account-content">
+                <h1>Settings</h1>
+                <p id="settings-message" role="status">Loading settings…</p>
+                <form id="settings-form" hidden>
+                    <fieldset id="profile-settings">
+                        <legend>Profile</legend>
+                        <label for="settings-bio">Bio</label>
+                        <textarea name="bio" id="settings-bio" rows="3" maxlength="300"></textarea>
+                    </fieldset>
+                    <fieldset id="display-settings">
+                        <legend>Board and display</legend>
+                        <div class="settings-row">
+                            <label for="settings-theme">Site theme</label>
+                            <select id="settings-theme" name="theme">
+                                <option value="device">Per device</option><option value="light">Light</option>
+                                <option value="dark">Dark</option><option value="system">System theme</option>
+                            </select>
+                        </div>
+                        <div class="settings-row">
+                            <label for="settings-board">Board theme</label>
+                            <select id="settings-board" name="board">
+                                <option value="device">Per device</option><option value="lichess">Lichess</option><option value="green">Green</option>
+                            </select>
+                        </div>
+                        <label class="settings-row"><span>Show coordinates</span><input type="checkbox" name="coordinates"></label>
+                        <label class="settings-row"><span>Highlight legal destinations</span><input type="checkbox" name="legalMoves"></label>
+                        <label class="settings-row"><span>Animate piece moves</span><input type="checkbox" name="animation"></label>
+                    </fieldset>
+                    <fieldset id="play-settings">
+                        <legend>Game behavior</legend>
+                        <div class="settings-row">
+                            <label for="settings-pace">Default time control</label>
+                            <select id="settings-pace" name="pace"></select>
+                        </div>
+                        <label class="settings-row"><span>Start challenges as rated</span><input type="checkbox" name="rated"></label>
+                        <label class="settings-row"><span>Confirm before resigning</span><input type="checkbox" name="confirmResign"></label>
+                    </fieldset>
+                    <fieldset id="privacy-settings">
+                        <legend>Privacy</legend>
+                        <div class="settings-row">
+                            <label for="settings-visibility">Profile visibility</label>
+                            <select name="visibility" id="settings-visibility">
+                                <option value="public">Everyone</option><option value="private">Only me</option>
+                            </select>
+                        </div>
+                        <label class="settings-row"><span>Appear in player search</span><input type="checkbox" name="discoverable"></label>
+                        <label class="settings-row"><span>Accept incoming friend requests</span><input type="checkbox" name="friendRequests"></label>
+                        <p class="settings-help">Players in your existing friendships can still find you.</p>
+                    </fieldset>
+                    <div class="settings-footer">
+                        <button type="submit">Save settings</button>
+                        <span id="settings-feedback" role="status"></span>
+                    </div>
+                </form>
+            </div>
         </section>
     </main>
     <footer class="shell">

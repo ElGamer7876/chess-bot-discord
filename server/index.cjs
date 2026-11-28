@@ -2,7 +2,7 @@ const express = require('express');
 const { join } = require('node:path');
 const { randomBytes, createHmac, timingSafeEqual } = require('node:crypto');
 const { db, initialize, player, changeGame, readGame, recentGames, ratings, expireGames,
-    friends, findPlayers, changeFriend, removeProfile } = require('./store.cjs');
+    accountSettings, updateSettings, publicProfile, friends, findPlayers, changeFriend, removeProfile } = require('./store.cjs');
 const { GameError } = require('./game.mjs');
 
 const app = express();
@@ -59,6 +59,14 @@ async function requireSession(req) {
     const { rowCount } = await db.query('SELECT 1 FROM players WHERE discord_id = $1 AND uid = $2', [user.id, user.uid]);
     if (!rowCount) throw new GameError('Sign in with Discord again.', 401);
     return user;
+}
+
+async function optionalSession(req) {
+    if (!session(req)) return null;
+    return requireSession(req).catch(error => {
+        if (error.status !== 401) throw error;
+        return null;
+    });
 }
 
 function identity(discord) {
@@ -118,8 +126,8 @@ app.get('/auth/callback', asyncRoute(async (req, res) => {
 }));
 
 function safeReturn(path) {
-    if (path === '/privacy') return path;
-    return typeof path === 'string' && /^\/(?:games|partidas)\/[1-9][0-9]{0,18}$/.test(path) ? path : '/';
+    if (path === '/privacy' || path === '/settings') return path;
+    return typeof path === 'string' && /^\/(?:games|partidas|players)\/[1-9][0-9]{0,18}$/.test(path) ? path : '/';
 }
 
 app.get('/api/config', (_req, res) => res.json({ clientId }));
@@ -128,11 +136,22 @@ app.get('/api/me', asyncRoute(async (req, res) => res.json(await player(db, awai
 app.get('/api/me/ratings', asyncRoute(async (req, res) => {
     res.json(await ratings((await requireSession(req)).uid));
 }));
+app.get('/api/me/settings', asyncRoute(async (req, res) => {
+    res.json(await accountSettings((await requireSession(req)).uid));
+}));
+app.post('/api/me/settings', asyncRoute(async (req, res) => {
+    const user = await requireSession(req);
+    if (!req.is('application/json')) throw new GameError('Send valid settings.');
+    res.json(await updateSettings(user.uid, req.body));
+}));
 app.get('/api/friends', asyncRoute(async (req, res) => {
     res.json(await friends((await requireSession(req)).uid));
 }));
 app.get('/api/players', asyncRoute(async (req, res) => {
     res.json(await findPlayers((await requireSession(req)).uid, req.query.q));
+}));
+app.get('/api/players/:uid', asyncRoute(async (req, res) => {
+    res.json(await publicProfile(req.params.uid, (await optionalSession(req))?.uid));
 }));
 app.post('/api/friends/:uid', asyncRoute(async (req, res) => {
     const user = await requireSession(req);
@@ -160,11 +179,7 @@ app.post('/api/games', asyncRoute(async (req, res) => {
     res.status(201).json(await changeGame(user, { operation: 'challenge', rivalUid, minutes, increment, days, preset, rated, requestId }));
 }));
 app.get('/api/games/:id', asyncRoute(async (req, res) => {
-    let uid;
-    if (session(req)) uid = (await requireSession(req).catch(error => {
-        if (error.status !== 401) throw error;
-    }))?.uid;
-    res.json(await readGame(req.params.id, uid));
+    res.json(await readGame(req.params.id, (await optionalSession(req))?.uid));
 }));
 app.post('/api/games/:id', asyncRoute(async (req, res) => {
     if (!req.is('application/json') || !req.body || req.body.operation === 'challenge') {
@@ -225,7 +240,7 @@ app.get('/api/status', asyncRoute(async (_req, res) => {
     res.json({ api: 'operational', database, bot, observedAt, checkedAt: new Date().toISOString() });
 }));
 
-app.get(['/games/:id', '/partidas/:id'], (_req, res) => res.sendFile(join(root, 'index.html')));
+app.get(['/games/:id', '/partidas/:id', '/settings', '/players/:uid'], (_req, res) => res.sendFile(join(root, 'index.html')));
 app.get('/status', (_req, res) => res.sendFile(join(root, 'index.html')));
 app.get(['/terms', '/terminos'], (_req, res) => res.sendFile(join(root, 'terminos.html')));
 app.get(['/conditions', '/condiciones'], (_req, res) => res.sendFile(join(root, 'condiciones.html')));

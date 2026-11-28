@@ -107,8 +107,8 @@ p,label,footer{color:var(--muted)}
 #challenge > input,#challenge > select{display:block;width:100%;margin-bottom:.65rem}
 .panel{background:var(--panel);border:1px solid var(--border);padding:clamp(.8rem,1.5vw,1.25rem);border-radius:6px;min-width:0}
 label{display:block;margin-bottom:.4rem}
-input,select,button,.primary{font:inherit;border-radius:7px}
-input,select{min-width:0;padding:.5rem .7rem;background:var(--bg);color:var(--ink);border:1px solid var(--border)}
+input,select,textarea,button,.primary{font:inherit;border-radius:7px}
+input,select,textarea{min-width:0;padding:.5rem .7rem;background:var(--bg);color:var(--ink);border:1px solid var(--border)}
 .form-row{gap:.5rem;align-items:stretch}
 .form-row input{flex:1;max-width:100%}
 .lobby-actions .form-row{flex-wrap:wrap}
@@ -125,11 +125,13 @@ button:disabled{opacity:.55;cursor:default}
 }
 :root:not([data-board-theme=green]):not([data-board-fallback]) .board-green,
 :root[data-board-theme=green] .lichess-board,:root[data-board-fallback] .lichess-board{display:none}
+:root[data-coordinates=off] :is(coords,.coord){display:none}
 .demo{max-width:590px;margin-inline:auto}
 .square{display:grid;place-items:center;position:relative;aspect-ratio:1;border-radius:0;padding:0;font:normal clamp(1rem,5vw,3.5rem)/1 'Segoe UI Symbol','DejaVu Sans',serif;color:#18221c;background:var(--light-square)}
 .square.dark{background:var(--dark-square)}
 .square.is-white{color:#fff7db;text-shadow:0 1px 2px #172017,0 -1px 2px #172017}
 .square[aria-pressed=true],.square:focus-visible{z-index:1;outline:3px solid #283f21;outline-offset:-4px}
+.square[data-legal]::after{content:"";position:absolute;inset:36%;background:#243c31a0;border-radius:50%;pointer-events:none}
 .coord{position:absolute;bottom:2px;right:3px;font:650 .65rem system-ui,sans-serif;color:#25352b;text-shadow:none}
 .game-layout{grid-template-columns:minmax(155px,.68fr) minmax(0,2.25fr) minmax(190px,.9fr);grid-template-areas:"summary board panel"}
 .game-summary{grid-area:summary}
@@ -177,6 +179,28 @@ button:disabled{opacity:.55;cursor:default}
 .services{max-width:640px}
 .services div{display:flex;justify-content:space-between;gap:1rem;padding:.6rem 0}
 .services div+div{border-top:1px solid var(--border)}
+.account-layout{display:grid;grid-template-columns:minmax(145px,1fr) minmax(0,3fr);align-items:start;gap:1rem;padding-top:1rem}
+.profile-main{display:grid;gap:1rem;min-width:0}
+.profile-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:.8rem}
+.profile-heading h1{overflow-wrap:anywhere;margin-bottom:.3rem}
+.profile-heading .primary{white-space:nowrap}
+.profile-bio{white-space:pre-wrap;overflow-wrap:anywhere}
+.profile-record{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.4rem;margin:.9rem 0 0}
+.profile-record div{background:var(--well);border-radius:4px;text-align:center;padding:.6rem .15rem}
+.profile-record dd{text-align:center;font:500 clamp(1.1rem,3vw,1.65rem)/1.4 Roboto,system-ui,sans-serif}
+.account-menu{display:grid;gap:.25rem}
+.account-menu a{padding:.4rem .45rem;border-inline-start:2px solid transparent;text-decoration:none}
+.account-menu a:hover,.account-menu a[aria-current=location]{border-inline-start-color:var(--tab-accent);background:var(--well);color:var(--ink)}
+.account-content fieldset{min-width:0;margin:0 0 1.2rem;padding:.25rem 0 .4rem;border:0}
+.account-content legend{width:100%;border-bottom:1px solid var(--border);font-size:1.1rem;font-weight:650;padding:0 0 .5rem;margin-bottom:.5rem}
+.account-content textarea{display:block;width:100%;resize:vertical}
+.settings-row{display:flex;align-items:center;justify-content:space-between;gap:.5rem 1rem;margin:0;padding:.65rem 0}
+.settings-row+.settings-row{border-top:1px solid var(--border)}
+.settings-row label{margin:0}
+.settings-row input[type=checkbox]{width:1.15rem;height:1.15rem;flex:none;accent-color:var(--accent)}
+.settings-row select{max-width:52%}
+.settings-help{font-size:.85rem;margin:.25rem 0 0}
+.settings-footer{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
 dd{margin:0;color:var(--accent);text-align:right}
 dd[data-state=unavailable]{color:var(--danger)}
 footer{border-top:1px solid var(--border);padding-block:1rem;font-size:.9rem}
@@ -202,6 +226,9 @@ footer{border-top:1px solid var(--border);padding-block:1rem;font-size:.9rem}
     .lobby-account{grid-template-columns:1fr}
     .game-layout{grid-template-areas:"clock-top" "board" "clock-bottom" "summary" "moves";row-gap:.5rem}
     .game-panel{display:contents}
+    .account-layout{grid-template-columns:minmax(0,1fr)}
+    .profile-ratings{grid-row:2}
+    .account-menu{grid-auto-flow:column;overflow-x:auto;white-space:nowrap}
     .game-panel[data-orientation=black] #white,.game-panel[data-orientation=white] #black{grid-area:clock-top}
     .game-panel[data-orientation=white] #white,.game-panel[data-orientation=black] #black{grid-area:clock-bottom}
     .player{grid-template-columns:minmax(0,1fr) auto;align-items:stretch}

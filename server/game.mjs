@@ -33,6 +33,7 @@ const presets = {
     daily: { days: 1 },
 };
 const categories = ['bullet', 'blitz', 'rapid', 'classical', 'daily'];
+const presetNames = Object.keys(presets);
 
 function timeControl({ preset, minutes, increment, days }) {
     if (preset !== undefined && !Object.hasOwn(presets, preset)) {
@@ -206,4 +207,4 @@ function snapshot(game, now, current = position(game.state)) {
     };
 }
 
-export { GameError, newGame, timeControl, categories, play, position, expire, snapshot };
+export { GameError, newGame, timeControl, categories, presetNames, play, position, expire, snapshot };

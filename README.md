@@ -30,3 +30,5 @@ Use `/chess challenge` in Discord, or challenge a player by UID in the Activity 
 Choose Bullet (1+0), Blitz (3+2), Rapid (10+5), Daily (one day for each move), or a custom live clock. Custom live clocks are classified using the [Lichess time-control thresholds](https://lichess.org/faq#time-controls). Rated games use Elo with an initial rating of 1500 and a K-factor of 32 in each time category. Casual games and games created before ratings were introduced do not affect Elo.
 
 Find players by display name or UID under **Friends** or with `/chess friends search`. The recipient accepts the request in either client. Friends can then start a challenge from the web board.
+
+Player profiles show per-category Elo and recent games at `/players/<uid>`. Signed-in players can edit their bio, display and game preferences, profile visibility, search visibility, and friend request preferences under **Settings**.

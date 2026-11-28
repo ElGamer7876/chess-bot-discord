@@ -79,6 +79,26 @@ function localize(source) {
             '            saveStatus({ registered_commands: body.map(command => command.name) });',
         ].join(newline));
     }
+    const receipt = '            saveStatus({ registered_commands: body.map(command => command.name) });';
+    if (source.includes(receipt)) {
+        const newline = source.includes('\r\n') ? '\r\n' : '\n';
+        source = source.replace(registration, () => [
+            '            const globalRoute = Routes.applicationCommands(client.user.id);',
+            '            let chessRegistration;',
+            '            for (const command of body) {',
+            '                const registered = await rest.post(route, { body: command });',
+            "                if (command.name !== 'chess') continue;",
+            '                chessRegistration = guildId ? await rest.post(globalRoute, { body: command }) : registered;',
+            '            }',
+        ].join(newline));
+        source = source.replace(receipt, () => [
+            '            saveStatus({',
+            '                registered_commands: body.map(command => command.name),',
+            '                chess_subcommands: chessRegistration?.options?.map(option => option.name),',
+            '                chess_command_version: chessRegistration?.version,',
+            '            });',
+        ].join(newline));
+    }
     return source;
 }
 

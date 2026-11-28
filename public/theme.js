@@ -2,6 +2,8 @@
     const key = 'chess-theme';
     const boardKey = 'chess-board-theme';
     const root = document.documentElement;
+    const systemTheme = matchMedia('(prefers-color-scheme: dark)');
+    let accountTheme = 'device';
 
     function apply(theme) {
         const dark = theme === 'dark';
@@ -13,6 +15,31 @@
             toggle.setAttribute('aria-pressed', String(dark));
         }
     }
+
+    function applyBoard(value) {
+        root.dataset.boardTheme = value === 'green' ? 'green' : 'lichess';
+        const picker = document.getElementById('board-theme');
+        if (picker) picker.value = root.dataset.boardTheme;
+    }
+
+    window.addEventListener('chess:display', event => {
+        const { theme, board } = event.detail;
+        accountTheme = theme;
+        let deviceTheme;
+        let deviceBoard;
+        try {
+            deviceTheme = localStorage.getItem(key);
+            deviceBoard = localStorage.getItem(boardKey);
+        } catch {
+            deviceTheme = root.dataset.theme;
+            deviceBoard = root.dataset.boardTheme;
+        }
+        apply(theme === 'device' ? deviceTheme : theme === 'system' ? systemTheme.matches ? 'dark' : 'light' : theme);
+        applyBoard(board === 'device' ? deviceBoard : board);
+    });
+    systemTheme.addEventListener('change', event => {
+        if (accountTheme === 'system') apply(event.matches ? 'dark' : 'light');
+    });
 
     try {
         apply(localStorage.getItem(key));
@@ -33,6 +60,7 @@
         }
         document.getElementById('theme-toggle')?.addEventListener('click', () => {
             const theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+            accountTheme = 'device';
             apply(theme);
             try {
                 localStorage.setItem(key, theme);
@@ -44,7 +72,7 @@
         if (board) {
             board.value = root.dataset.boardTheme;
             board.addEventListener('change', () => {
-                root.dataset.boardTheme = board.value === 'green' ? 'green' : 'lichess';
+                applyBoard(board.value);
                 try {
                     localStorage.setItem(boardKey, root.dataset.boardTheme);
                 } catch {
