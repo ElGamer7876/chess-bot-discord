@@ -1,7 +1,7 @@
 const express = require('express');
 const { join } = require('node:path');
 const { randomBytes, createHmac, timingSafeEqual } = require('node:crypto');
-const { db, initialize, player, changeGame, readGame, recentGames } = require('./store.cjs');
+const { db, initialize, player, changeGame, readGame, recentGames, removeProfile } = require('./store.cjs');
 const { GameError } = require('./game.mjs');
 
 const app = express();
@@ -46,15 +46,17 @@ function session(req) {
     if (extra || !equal(signature, sign(payload))) return null;
     try {
         const data = JSON.parse(Buffer.from(payload, 'base64url'));
-        return data.expires > Date.now() ? data.user : null;
+        return data.expires > Date.now() && data.user?.uid ? data.user : null;
     } catch {
         return null;
     }
 }
 
-function requireSession(req) {
+async function requireSession(req) {
     const user = session(req);
-    if (!user) throw new GameError('Inicia sesión con Discord para jugar.', 401);
+    if (!user) throw new GameError('Sign in with Discord to play.', 401);
+    const { rowCount } = await db.query('SELECT 1 FROM players WHERE discord_id = $1 AND uid = $2', [user.id, user.uid]);
+    if (!rowCount) throw new GameError('Sign in with Discord again.', 401);
     return user;
 }
 
@@ -63,23 +65,24 @@ function identity(discord) {
 }
 
 async function authorize(code, redirect) {
-    if (!clientSecret || !sessionSecret) throw new GameError('El inicio de sesión está pendiente de configuración.', 503);
+    if (!clientSecret || !sessionSecret) throw new GameError('Sign-in is not configured yet.', 503);
     if (typeof code !== 'string' || !code.length || code.length > 1024) {
-        throw new GameError('Discord no devolvió un código válido.');
+        throw new GameError('Discord did not return a valid code.');
     }
     const body = new URLSearchParams({
         client_id: clientId, client_secret: clientSecret, grant_type: 'authorization_code', code,
     });
     if (redirect) body.set('redirect_uri', redirectUri);
     const exchange = await fetch(upstream + '/oauth2/token', { method: 'POST', body, signal: AbortSignal.timeout(10000) });
-    if (!exchange.ok) throw new GameError('Discord no pudo validar esta sesión.', 401);
+    if (!exchange.ok) throw new GameError('Discord could not validate this session.', 401);
     const { access_token: accessToken } = await exchange.json();
     const profile = await fetch(upstream + '/users/@me', {
         headers: { Authorization: 'Bearer ' + accessToken }, signal: AbortSignal.timeout(10000),
     });
-    if (!profile.ok) throw new GameError('Discord no pudo confirmar tu identidad.', 401);
+    if (!profile.ok) throw new GameError('Discord could not confirm your identity.', 401);
     const user = identity(await profile.json());
-    return { accessToken, token: createSession({ id: user.id }), profile: await player(db, user) };
+    const account = await player(db, user);
+    return { accessToken, token: createSession({ id: user.id, uid: account.uid }), profile: account };
 }
 
 const asyncRoute = fn => (req, res, next) => Promise.resolve().then(() => fn(req, res)).catch(next);
@@ -105,7 +108,7 @@ app.get('/auth/login', (req, res) => {
 });
 
 app.get('/auth/callback', asyncRoute(async (req, res) => {
-    if (!equal(req.query.state, cookie(req, 'chess_state'))) throw new GameError('La sesión de Discord ha caducado.', 401);
+    if (!equal(req.query.state, cookie(req, 'chess_state'))) throw new GameError('Your Discord session has expired.', 401);
     res.clearCookie('chess_state', cookieOptions);
     res.clearCookie('chess_return', cookieOptions);
     const auth = await authorize(req.query.code, true);
@@ -114,39 +117,49 @@ app.get('/auth/callback', asyncRoute(async (req, res) => {
 }));
 
 function safeReturn(path) {
-    return typeof path === 'string' && /^\/partidas\/[1-9][0-9]{0,18}$/.test(path) ? path : '/';
+    if (path === '/privacy') return path;
+    return typeof path === 'string' && /^\/(?:games|partidas)\/[1-9][0-9]{0,18}$/.test(path) ? path : '/';
 }
 
 app.get('/api/config', (_req, res) => res.json({ clientId }));
 app.post('/api/activity/session', asyncRoute(async (req, res) => res.json(await authorize(req.body?.code, false))));
-app.get('/api/me', asyncRoute(async (req, res) => res.json(await player(db, requireSession(req)))));
+app.get('/api/me', asyncRoute(async (req, res) => res.json(await player(db, await requireSession(req)))));
+app.post('/api/me/delete', asyncRoute(async (req, res) => {
+    if (!req.is('application/json') || req.get('origin') !== origin.origin || req.body?.confirm !== true) {
+        throw new GameError('Confirm deletion from this website.', 403);
+    }
+    await removeProfile(await requireSession(req));
+    res.clearCookie('chess_session', cookieOptions);
+    res.json({ deleted: true });
+}));
 app.get('/api/games', asyncRoute(async (req, res) => {
-    const current = await player(db, requireSession(req));
-    res.json(await recentGames(current.uid));
+    res.json(await recentGames((await requireSession(req)).uid));
 }));
 app.post('/api/games', asyncRoute(async (req, res) => {
-    const user = requireSession(req);
+    const user = await requireSession(req);
     if (!req.is('application/json') || typeof req.body?.rivalUid !== 'string') {
-        throw new GameError('Introduce el UID de tu rival.');
+        throw new GameError('Enter your opponent’s UID.');
     }
     const { rivalUid, minutes, increment, requestId } = req.body;
     res.status(201).json(await changeGame(user, { operation: 'challenge', rivalUid, minutes, increment, requestId }));
 }));
 app.get('/api/games/:id', asyncRoute(async (req, res) => {
-    const current = session(req);
-    const profile = current ? await player(db, current) : null;
-    res.json(await readGame(req.params.id, profile?.uid));
+    let uid;
+    if (session(req)) uid = (await requireSession(req).catch(error => {
+        if (error.status !== 401) throw error;
+    }))?.uid;
+    res.json(await readGame(req.params.id, uid));
 }));
 app.post('/api/games/:id', asyncRoute(async (req, res) => {
     if (!req.is('application/json') || !req.body || req.body.operation === 'challenge') {
-        throw new GameError('Acción de partida inválida.');
+        throw new GameError('Invalid game action.');
     }
-    res.json(await changeGame(requireSession(req), req.body, req.params.id));
+    res.json(await changeGame(await requireSession(req), req.body, req.params.id));
 }));
 
 app.use('/api/bot', (req, res, next) => {
     if (!equal(req.headers.authorization, botSecret && 'Bearer ' + botSecret)) {
-        return res.status(401).json({ error: 'Acceso denegado.' });
+        return res.status(401).json({ error: 'Access denied.' });
     }
     next();
 });
@@ -155,7 +168,7 @@ app.post('/api/bot/profile', asyncRoute(async (req, res) => {
 }));
 app.post('/api/bot/game', asyncRoute(async (req, res) => {
     const { actor, id, ...input } = req.body || {};
-    if (typeof actor?.name !== 'string') throw new GameError('Identidad de Discord inválida.');
+    if (typeof actor?.name !== 'string') throw new GameError('Invalid Discord identity.');
     if (input.operation === 'view') {
         const profile = await player(db, actor);
         return res.json(await readGame(id, profile.uid));
@@ -164,7 +177,7 @@ app.post('/api/bot/game', asyncRoute(async (req, res) => {
     res.json(await changeGame(actor, input, id));
 }));
 app.post('/api/bot/heartbeat', asyncRoute(async (req, res) => {
-    if (typeof req.body?.connected !== 'boolean') throw new GameError('Estado inválido.');
+    if (typeof req.body?.connected !== 'boolean') throw new GameError('Invalid status.');
     await db.query(`INSERT INTO service_heartbeats (service, connected) VALUES ('discord', $1)
         ON CONFLICT (service) DO UPDATE SET connected = excluded.connected, observed_at = now()`, [req.body.connected]);
     res.sendStatus(204);
@@ -186,21 +199,22 @@ app.get('/api/status', asyncRoute(async (_req, res) => {
     res.json({ api: 'operational', database, bot, observedAt, checkedAt: new Date().toISOString() });
 }));
 
-app.get('/partidas/:id', (_req, res) => res.sendFile(join(root, 'index.html')));
+app.get(['/games/:id', '/partidas/:id'], (_req, res) => res.sendFile(join(root, 'index.html')));
 app.get('/status', (_req, res) => res.sendFile(join(root, 'index.html')));
-app.get('/terminos', (_req, res) => res.sendFile(join(root, 'terminos.html')));
-app.get('/condiciones', (_req, res) => res.sendFile(join(root, 'condiciones.html')));
+app.get(['/terms', '/terminos'], (_req, res) => res.sendFile(join(root, 'terminos.html')));
+app.get(['/conditions', '/condiciones'], (_req, res) => res.sendFile(join(root, 'condiciones.html')));
+app.get('/privacy', (_req, res) => res.sendFile(join(root, 'privacy.html')));
 app.use(express.static(root));
 app.use((error, _req, res, _next) => {
     const status = Number.isInteger(error.status) && error.status >= 400 ? error.status : 500;
     if (status >= 500) console.error(error.message);
-    res.status(status).json({ error: error instanceof GameError ? error.message : 'El servicio no pudo completar la solicitud.' });
+    res.status(status).json({ error: error instanceof GameError ? error.message : 'The service could not complete your request.' });
 });
 
 if (require.main === module) {
     app.listen(Number(process.env.PORT || 3000), process.env.HOST || '127.0.0.1');
     const prepare = () => initialize().catch(error => {
-        console.error('PostgreSQL no está disponible:', error.message);
+        console.error('PostgreSQL is unavailable:', error.message);
         setTimeout(prepare, 15000).unref();
     });
     prepare();

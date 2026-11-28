@@ -4,6 +4,13 @@ import { defaultGame, extend, makePgn } from 'chessops/pgn';
 import { makeSanAndPlay, parseSan } from 'chessops/san';
 import { makeSquare, opposite, parseUci } from 'chessops/util';
 
+const legacyReasons = {
+    tiempo: 'timeout', rendición: 'resignation', acuerdo: 'agreement',
+    'jaque mate': 'checkmate', ahogado: 'stalemate', 'material insuficiente': 'insufficient material',
+    'triple repetición': 'threefold repetition', 'quíntuple repetición': 'fivefold repetition',
+    '50 jugadas': 'fifty-move rule', '75 jugadas': 'seventy-five-move rule',
+};
+
 class GameError extends Error {
     constructor(message, status = 400) {
         super(message);
@@ -27,7 +34,7 @@ function position(state) {
     recordPosition(chess, repetitions);
     for (const san of state.history) {
         const move = parseSan(chess, san);
-        if (!move) throw new Error('No se pudo reconstruir una jugada guardada.');
+        if (!move) throw new Error('Could not reconstruct a saved move.');
         const castle = castlingSide(chess, move);
         const kingTarget = castle ? (castle === 'h' ? 'g' : 'c') + (chess.turn === 'white' ? '1' : '8') : null;
         lastMove = [makeSquare(move.from), kingTarget || makeSquare(move.to)];
@@ -49,7 +56,7 @@ function recordPosition(chess, repetitions) {
 }
 
 function finish(state, result, reason) {
-    Object.assign(state, { status: 'finished', result, reason, startedAt: null, drawOffer: null });
+    Object.assign(state, { status: 'finished', result, reason: legacyReasons[reason] || reason, startedAt: null, drawOffer: null });
 }
 
 function clockKey(chess) {
@@ -68,15 +75,15 @@ function expire(state, { chess }, now) {
 }
 
 function drawClaim({ chess, repetitions }) {
-    if (repetitions.get(positionKey(chess)) >= 3) return 'triple repetición';
-    if (chess.halfmoves >= 100) return '50 jugadas';
+    if (repetitions.get(positionKey(chess)) >= 3) return 'threefold repetition';
+    if (chess.halfmoves >= 100) return 'fifty-move rule';
     return null;
 }
 
 function play(game, uid, operation, move, now) {
     const state = game.state;
     const white = game.white_uid === uid;
-    if (!white && game.black_uid !== uid) throw new GameError('Esta partida pertenece a otros jugadores.', 403);
+    if (!white && game.black_uid !== uid) throw new GameError('Only the players in this game can take that action.', 403);
     const current = position(state);
     const { chess, repetitions } = current;
     expire(state, current, now);
@@ -91,7 +98,7 @@ function play(game, uid, operation, move, now) {
             state.status = 'cancelled';
             return;
         }
-        throw new GameError('El rival aún debe aceptar el reto.', 409);
+        throw new GameError('The opponent still needs to accept the challenge.', 409);
     }
 
     if (operation === 'resign') {
@@ -109,21 +116,21 @@ function play(game, uid, operation, move, now) {
         return;
     }
     if (operation === 'claim') {
-        if ((chess.turn === 'white') !== white) throw new GameError('Puedes reclamar tablas en tu turno.', 409);
+        if ((chess.turn === 'white') !== white) throw new GameError('You may claim a draw on your turn.', 409);
         const reason = drawClaim(current);
-        if (!reason) throw new GameError('Esta posición aún no permite reclamar tablas.', 409);
+        if (!reason) throw new GameError('This position does not qualify for a draw claim.', 409);
         state[clockKey(chess)] = remaining(state, chess, now);
         finish(state, '1/2-1/2', reason);
         return;
     }
-    if (operation !== 'move') throw new GameError('La operación no se puede aplicar ahora.', 409);
-    if ((chess.turn === 'white') !== white) throw new GameError('Es el turno de tu rival.', 409);
+    if (operation !== 'move') throw new GameError('That action is unavailable right now.', 409);
+    if ((chess.turn === 'white') !== white) throw new GameError('It is your opponent’s turn.', 409);
 
     const key = clockKey(chess);
     const left = remaining(state, chess, now);
     const notation = (move || '').replace(/[!?]+$/, '').replace(/^0-0(?:-0)?/, castle => castle.replaceAll('0', 'O'));
     const candidate = parseUci(notation.toLowerCase()) || parseSan(chess, notation);
-    if (!candidate || !chess.isLegal(candidate)) throw new GameError('La jugada no es legal en esta posición.');
+    if (!candidate || !chess.isLegal(candidate)) throw new GameError('That move is illegal in this position.');
     state.history.push(makeSanAndPlay(chess, normalizeMove(chess, candidate)));
     const repeated = recordPosition(chess, repetitions);
     state[key] = left + state.incrementMs;
@@ -149,7 +156,7 @@ function snapshot(game, now, current = position(game.state)) {
     return {
         id: game.id, white: { uid: game.white_uid, name: game.white_name },
         black: { uid: game.black_uid, name: game.black_name },
-        status: state.status, result: state.result, reason: state.reason, drawOffer: state.drawOffer,
+        status: state.status, result: state.result, reason: legacyReasons[state.reason] || state.reason, drawOffer: state.drawOffer,
         claim: state.status === 'active' ? drawClaim(current) : null,
         history: state.history, fen: makeFen(chess.toSetup()), lastMove: current.lastMove,
         turn: chess.turn === 'white' ? 'w' : 'b', serverTime: now,

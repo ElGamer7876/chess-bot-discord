@@ -1,29 +1,28 @@
 # Chess Bot
 
-Partidas de ajedrez para la aplicación de Discord existente, la Actividad y el tablero web. La web y la API comparten PostgreSQL en el VPS. Cinammon ejecuta el adaptador Node.js dentro del bot que ya está instalado.
+Play chess using Discord commands, the Discord Activity, or the web board. The website, API, and PostgreSQL run on the VPS. Cinammon hosts the Discord bot. GitHub hosts the source code.
 
-GitHub aloja el código fuente. Puedes clonarlo con `git clone https://github.com/ElGamer7876/chess-bot-discord.git`. El sitio y la API se ejecutan en el VPS. El bot se ejecuta en Cinammon.
+## Chess libraries
 
-## Componentes de ajedrez
+[chessops](https://github.com/niklasf/chessops) provides the rules and handles SAN, UCI, FEN, and PGN. The original project code is MIT-licensed. chessops is installed through npm and is licensed under GPL-3.0-or-later.
 
-Las reglas, los movimientos en SAN y UCI, el FEN y la exportación PGN usan [chessops](https://github.com/niklasf/chessops), la biblioteca que también usa el [cliente de ejemplo de Lichess](https://github.com/lichess-org/api-demo). El código original del proyecto conserva la licencia MIT. chessops se instala por separado con npm y se distribuye bajo GPL-3.0-or-later. Su texto de licencia está en `LICENSE.chessops.txt`.
+The default board uses [Chessground](https://github.com/lichess-org/chessground) and the styles shipped with its npm package. The client that integrates Chessground is distributed under GPL-3.0-or-later. See the exact versions in `package-lock.json` and the GPL text in `LICENSE.chessops.txt`. The green theme keeps the original board. Manrope comes from the VotaLaJugada project and its license is in `public/assets/Manrope-OFL.txt`.
 
-El tablero predeterminado usa [Chessground](https://github.com/lichess-org/chessground), con los estilos publicados en su paquete npm. El cliente que integra Chessground se distribuye bajo GPL-3.0-or-later. Consulta el código del proyecto en este repositorio, la versión exacta de la biblioteca en `package-lock.json` y el texto GPL en `LICENSE.chessops.txt`. El tema verde conserva el tablero anterior. La tipografía Manrope se reutilizó desde VotaLaJugada y su licencia OFL está en `public/assets/Manrope-OFL.txt`.
+## Development
 
-## Desarrollo
+1. Use Node.js 20.19 or later and a PostgreSQL database for this project.
+2. Copy `.env.example` to `.env`. Set the variables and use separate random values for `SESSION_SECRET` and `CHESS_BOT_SECRET`.
+3. Run `npm ci`, `npm run build`, `npm test`, and `npm start`. The server initializes its tables and listens on the configured `HOST` and `PORT`.
 
-1. Usa Node.js 20.19 o posterior y una base de datos PostgreSQL propia del proyecto.
-2. Copia `.env.example` a `.env` y configura las variables. Usa valores aleatorios distintos para `SESSION_SECRET` y `CHESS_BOT_SECRET`.
-3. Ejecuta `npm ci`, `npm run build`, `npm test` y `npm start`. El servidor crea las tablas al arrancar y escucha en la dirección indicada por `HOST` y `PORT`.
+## Deployment
 
-## Despliegue
+- Serve the website and API through an HTTPS proxy at `chess.bot.j8.cl`. Keep PostgreSQL and the Node port private.
+- In Discord OAuth2, add `https://chess.bot.j8.cl/auth/callback`. Map the Activity root `/` to `chess.bot.j8.cl`.
+- In Cinammon, place `bot/chess.cjs` beside the existing `index.js`. Run `node bot/integrate-existing.cjs index.js index.updated.js`, review the generated file, and use it as the startup file. Move any startup backup out of the root or give it a `.backup` extension.
+- Configure the Discord token in Cinammon and the OAuth2 client secret on the VPS. Set the same `CHESS_BOT_SECRET` on both. Cinammon also accepts a local `.chess-bot-secret` file containing that value.
+- Check `/status`, `/chess status`, the Activity, and a game between two accounts. Link the public Terms of Service and Privacy Policy in the Discord Developer Portal.
+- The Privacy Policy page lets signed-in players delete their profile. The retained game record replaces their display name with an anonymized label.
 
-- Publica el servicio del VPS detrás de un proxy HTTPS en `chess.bot.j8.cl`. Conserva PostgreSQL y el puerto de Node en la red privada.
-- En OAuth2 de la aplicación existente, agrega `https://chess.bot.j8.cl/auth/callback`. En las asignaciones de la Actividad, asigna `/` a `chess.bot.j8.cl`.
-- En Cinammon, coloca `bot/chess.cjs` junto a `index.js`. Genera una copia del arranque actual con `node bot/integrate-existing.cjs index.js index.updated.js`, revísala y úsala como el nuevo `index.js`. Retira la copia `index.updated.js` del directorio de arranque o guárdala con extensión `.backup`. El adaptador conserva el cliente y los comandos existentes, y añade `/ajedrez`.
-- Define `CHESS_BOT_SECRET` con el mismo valor en los dos servicios. En Cinammon, el adaptador también acepta un archivo local `.chess-bot-secret` con el valor en una sola línea. El token de Discord se configura por separado en **Conexión con Discord**. El secreto del cliente OAuth2 se guarda únicamente en el VPS.
-- Comprueba `/status`, el comando `/ajedrez estado`, la Actividad y una partida entre dos cuentas. Los retos pendientes se muestran solo a sus participantes. Las partidas activas o terminadas se pueden ver por número.
+Player UIDs and game numbers start at 1 and are shared by the bot, Activity, and website. PostgreSQL sequences may leave gaps after canceled transactions or concurrent requests.
 
-Los UIDs y los números de partida son enteros de PostgreSQL que empiezan en 1. Se comparten entre Discord, la Actividad y la web. Las secuencias pueden dejar huecos después de transacciones canceladas o solicitudes simultáneas.
-
-En Discord puedes retar a alguien con `/ajedrez retar`. Desde la Actividad o el sitio, el formulario **Retar a un jugador** pide el UID del rival. Los retos aparecen en **Mis partidas** y se pueden aceptar desde el tablero o con `/ajedrez aceptar`.
+Use `/chess challenge` in Discord, or challenge a player by UID in the Activity or on the website. Pending challenges appear in **My games**. The opponent can accept on the board or with `/chess accept`. Existing links to games remain valid.

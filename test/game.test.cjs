@@ -8,11 +8,11 @@ function match() {
 
 test('the challenged player accepts and both interfaces share history and clocks', () => {
     const game = match();
-    assert.throws(() => play(game, '1', 'accept', null, 1000), /rival/);
-    assert.throws(() => play(game, '3', 'accept', null, 1000), /otros jugadores/);
+    assert.throws(() => play(game, '1', 'accept', null, 1000), /opponent/);
+    assert.throws(() => play(game, '3', 'accept', null, 1000), /Only the players/);
     play(game, '2', 'accept', null, 1000);
-    assert.throws(() => play(game, '2', 'move', 'e5', 1500), /turno/);
-    assert.throws(() => play(game, '1', 'move', 'e2e5', 2000), /legal/);
+    assert.throws(() => play(game, '2', 'move', 'e5', 1500), /turn/);
+    assert.throws(() => play(game, '1', 'move', 'e2e5', 2000), /illegal/);
     play(game, '1', 'move', 'e2e4', 3000);
     play(game, '2', 'move', 'e5', 4000);
     const saved = JSON.parse(JSON.stringify(game));

@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 
 function integrate(source) {
-    if (source.includes("require('./chess.cjs')")) return source;
+    if (source.includes("require('./chess.cjs')")) return localize(source);
     const newline = source.includes('\r\n') ? '\r\n' : '\n';
     const replacements = [
         [
@@ -43,13 +43,49 @@ function integrate(source) {
         if (updated.split(marker).length !== 2) throw new Error('El archivo de arranque no coincide con la plantilla revisada: ' + before);
         updated = updated.replace(marker, () => after.replaceAll('\n', newline));
     }
-    return updated;
+    return localize(updated);
+}
+
+function localize(source) {
+    const replacements = [
+        [".setName('ayuda')", ".setName('help')"],
+        [".setActivity('/ayuda'", ".setActivity('/help'"],
+        ['Comprueba que el bot responde', 'Check whether the bot is responding'],
+        ['Información del bot', 'Bot information'],
+        ['Lista de comandos', 'List available commands'],
+        ['Pong. Latencia:', 'Pong. Latency:'],
+        ["name: 'Servidores'", "name: 'Servers'"],
+        ["name: 'Encendido'", "name: 'Uptime'"],
+        ["name: 'Latencia'", "name: 'Latency'"],
+        ['Alojado en Cinammon', 'Hosted on Cinammon'],
+        ['Algo ha fallado con este comando.', 'This command could not be completed.'],
+        ['Interacción de ajedrez:', 'Chess interaction:'],
+    ];
+    for (const [from, to] of replacements) source = source.replaceAll(from, to);
+
+    const registration = '            for (const command of body) await rest.post(route, { body: command });';
+    if (!source.includes('const oldChessCommands =')) {
+        const newline = source.includes('\r\n') ? '\r\n' : '\n';
+        source = source.replace(registration, () => [
+            registration,
+            "            const oldChessCommands = new Set(['ajedrez', 'ayuda']);",
+            '            for (const command of await rest.get(route)) {',
+            '                if (command.type !== 1 || !oldChessCommands.has(command.name)) continue;',
+            '                const oldRoute = guildId',
+            '                    ? Routes.applicationGuildCommand(client.user.id, guildId, command.id)',
+            '                    : Routes.applicationCommand(client.user.id, command.id);',
+            '                await rest.delete(oldRoute);',
+            '            }',
+            '            saveStatus({ registered_commands: body.map(command => command.name) });',
+        ].join(newline));
+    }
+    return source;
 }
 
 if (require.main === module) {
     const input = process.argv[2];
     const output = process.argv[3];
-    if (!input || !output) throw new Error('Uso: node integrate-existing.cjs index.js index.updated.js');
+    if (!input || !output) throw new Error('Usage: node integrate-existing.cjs index.js index.updated.js');
     fs.writeFileSync(output, integrate(fs.readFileSync(input, 'utf8')), { flag: 'wx' });
 }
 

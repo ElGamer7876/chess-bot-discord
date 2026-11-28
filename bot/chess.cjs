@@ -6,31 +6,31 @@ const { join } = require('node:path');
 
 const site = new URL(process.env.CHESS_WEB_URL || 'https://chess.bot.j8.cl');
 const idOption = command => command.addStringOption(option =>
-    option.setName('id').setDescription('Número de partida').setRequired(true).setMaxLength(19));
+    option.setName('id').setDescription('Game number').setRequired(true).setMaxLength(19));
 const data = new SlashCommandBuilder()
-    .setName('ajedrez')
-    .setDescription('Juega y consulta partidas de ajedrez')
-    .addSubcommand(command => command.setName('retar').setDescription('Reta a otro jugador')
-        .addUserOption(option => option.setName('rival').setDescription('Jugador al que retar').setRequired(true))
-        .addIntegerOption(option => option.setName('minutos').setDescription('Tiempo inicial por jugador').setMinValue(1).setMaxValue(180))
-        .addIntegerOption(option => option.setName('incremento').setDescription('Segundos añadidos por jugada').setMinValue(0).setMaxValue(60)))
-    .addSubcommand(command => idOption(command.setName('mover').setDescription('Juega una pieza'))
-        .addStringOption(option => option.setName('jugada').setDescription('Ejemplo: Nf3, g1f3 o a7a8q').setRequired(true).setMaxLength(30)))
-    .addSubcommand(command => idOption(command.setName('posicion').setDescription('Consulta el tablero y el turno')))
-    .addSubcommand(command => idOption(command.setName('aceptar').setDescription('Acepta un reto')))
-    .addSubcommand(command => idOption(command.setName('rechazar').setDescription('Rechaza un reto')))
-    .addSubcommand(command => idOption(command.setName('tablas').setDescription('Ofrece o acepta tablas')))
-    .addSubcommand(command => idOption(command.setName('reclamar').setDescription('Reclama tablas por repetición o 50 jugadas')))
-    .addSubcommand(command => idOption(command.setName('rendirse').setDescription('Abandona la partida')))
-    .addSubcommand(command => command.setName('perfil').setDescription('Consulta tu UID de ajedrez'))
-    .addSubcommand(command => command.setName('estado').setDescription('Verifica el estado del servicio'))
-    .addSubcommand(command => command.setName('abrir').setDescription('Abre la Actividad de ajedrez en Discord'));
+    .setName('chess')
+    .setDescription('Play and view chess games')
+    .addSubcommand(command => command.setName('challenge').setDescription('Challenge another player')
+        .addUserOption(option => option.setName('opponent').setDescription('Player to challenge').setRequired(true))
+        .addIntegerOption(option => option.setName('minutes').setDescription('Starting time per player in minutes').setMinValue(1).setMaxValue(180))
+        .addIntegerOption(option => option.setName('increment').setDescription('Seconds added per move').setMinValue(0).setMaxValue(60)))
+    .addSubcommand(command => idOption(command.setName('move').setDescription('Play a move'))
+        .addStringOption(option => option.setName('move').setDescription('Example: Nf3, g1f3, or a7a8q').setRequired(true).setMaxLength(30)))
+    .addSubcommand(command => idOption(command.setName('position').setDescription('View the board and whose turn it is')))
+    .addSubcommand(command => idOption(command.setName('accept').setDescription('Accept a challenge')))
+    .addSubcommand(command => idOption(command.setName('decline').setDescription('Decline a challenge')))
+    .addSubcommand(command => idOption(command.setName('draw').setDescription('Offer or accept a draw')))
+    .addSubcommand(command => idOption(command.setName('claim').setDescription('Claim a draw by repetition or the fifty-move rule')))
+    .addSubcommand(command => idOption(command.setName('resign').setDescription('Resign from a game')))
+    .addSubcommand(command => command.setName('profile').setDescription('Find your chess UID'))
+    .addSubcommand(command => command.setName('status').setDescription('Check the service status'))
+    .addSubcommand(command => command.setName('open').setDescription('Launch the chess Activity in Discord'));
 
 const operations = {
-    retar: 'challenge', mover: 'move', posicion: 'view', aceptar: 'accept',
-    rechazar: 'decline', tablas: 'draw', reclamar: 'claim', rendirse: 'resign',
+    challenge: 'challenge', move: 'move', position: 'view', accept: 'accept',
+    decline: 'decline', draw: 'draw', claim: 'claim', resign: 'resign',
 };
-const labels = { operational: 'Disponible', unavailable: 'Sin conexión', unknown: 'Sin señal' };
+const labels = { operational: 'Operational', unavailable: 'Offline', unknown: 'No signal' };
 const pieces = {
     K: '♔', Q: '♕', R: '♖', B: '♗', N: '♘', P: '♙',
     k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟',
@@ -59,25 +59,25 @@ function renderBoard(fen) {
 }
 
 function renderGame(game) {
-    const link = new ButtonBuilder().setLabel('Tablero web')
-        .setStyle(ButtonStyle.Link).setURL(new URL('/partidas/' + game.id, site).href);
+    const link = new ButtonBuilder().setLabel('Open board')
+        .setStyle(ButtonStyle.Link).setURL(new URL('/games/' + game.id, site).href);
     const components = [new ActionRowBuilder().addComponents(link)];
     if (game.status === 'pending') {
         components.push(new ActionRowBuilder().addComponents(
-            new ButtonBuilder().setCustomId('chess:accept:' + game.id).setLabel('Aceptar').setStyle(ButtonStyle.Success),
-            new ButtonBuilder().setCustomId('chess:decline:' + game.id).setLabel('Rechazar').setStyle(ButtonStyle.Secondary),
+            new ButtonBuilder().setCustomId('chess:accept:' + game.id).setLabel('Accept').setStyle(ButtonStyle.Success),
+            new ButtonBuilder().setCustomId('chess:decline:' + game.id).setLabel('Decline').setStyle(ButtonStyle.Secondary),
         ));
     }
     const turn = game.turn === 'w' ? game.white : game.black;
-    let state = 'Reto pendiente';
-    if (game.status === 'cancelled') state = 'Reto cancelado';
-    if (game.status === 'active') state = 'Turno de ' + safeName(turn.name) +
-        (game.history.length ? ' · Última jugada: ' + game.history.at(-1) : '');
+    let state = 'Challenge pending';
+    if (game.status === 'cancelled') state = 'Challenge canceled';
+    if (game.status === 'active') state = 'To move: ' + safeName(turn.name) +
+        (game.history.length ? ' · Last move: ' + game.history.at(-1) : '');
     if (game.result) state = game.result + ' · ' + game.reason;
     const content = [
-        '**Partida #' + game.id + '** · ' + state,
-        safeName(game.white.name) + ' (blancas) · ' + clock(game.whiteMs),
-        safeName(game.black.name) + ' (negras) · ' + clock(game.blackMs),
+        '**Game #' + game.id + '** · ' + state,
+        safeName(game.white.name) + ' (White) · ' + clock(game.whiteMs),
+        safeName(game.black.name) + ' (Black) · ' + clock(game.blackMs),
         renderBoard(game.fen),
     ].join('\n');
     return { content, components, allowedMentions: noMentions };
@@ -87,7 +87,7 @@ function configuredSecret() {
     try {
         return readFileSync(join(__dirname, '.chess-bot-secret'), 'utf8').trim();
     } catch (error) {
-        if (error.code !== 'ENOENT') console.error('No se pudo leer la configuración de la API de ajedrez:', error.code);
+        if (error.code !== 'ENOENT') console.error('Could not read the chess API configuration:', error.code);
         return '';
     }
 }
@@ -104,7 +104,7 @@ function setup(secret = configuredSecret()) {
         });
         if (response.status === 204) return null;
         const result = await response.json();
-        if (!response.ok) throw new Error(result.error || 'La API no pudo completar la solicitud.');
+        if (!response.ok) throw new Error(result.error || 'The API could not complete your request.');
         return result;
     }
 
@@ -123,38 +123,38 @@ function setup(secret = configuredSecret()) {
     async function run(interaction) {
         const button = interaction.isButton();
         const command = button ? null : interaction.options.getSubcommand();
-        if (command === 'abrir' && typeof interaction.launchActivity === 'function') {
+        if (command === 'open' && typeof interaction.launchActivity === 'function') {
             try {
                 await interaction.launchActivity();
             } catch {
                 await interaction.reply({
-                    content: 'Abre la Actividad desde el lanzador de Discord. Tablero web: ' + site.href,
+                    content: 'Open the Activity from the Discord App Launcher. Web board: ' + site.href,
                     flags: MessageFlags.Ephemeral,
                 });
             }
             return;
         }
-        if (command === 'abrir') {
+        if (command === 'open') {
             await interaction.reply({
-                content: 'Abre la Actividad desde el lanzador de Discord. Tablero web: ' + site.href,
+                content: 'Open the Activity from the Discord App Launcher. Web board: ' + site.href,
                 flags: MessageFlags.Ephemeral,
             });
             return;
         }
         if (!secret) {
-            await interaction.reply({ content: 'La conexión con el sitio está pendiente de configuración.', flags: MessageFlags.Ephemeral });
+            await interaction.reply({ content: 'The website connection has not been configured.', flags: MessageFlags.Ephemeral });
             return;
         }
         if (button) await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-        else await interaction.deferReply({ flags: ['perfil', 'estado'].includes(command) ? MessageFlags.Ephemeral : undefined });
+        else await interaction.deferReply({ flags: ['profile', 'status'].includes(command) ? MessageFlags.Ephemeral : undefined });
         try {
-            if (command === 'perfil') {
+            if (command === 'profile') {
                 const profile = await request('/api/bot/profile', { actor: actor(interaction.user) });
-                return await interaction.editReply('Tu UID de ajedrez es **' + profile.uid + '**.');
+                return await interaction.editReply('Your chess UID is **' + profile.uid + '**.');
             }
-            if (command === 'estado') {
+            if (command === 'status') {
                 const status = await request('/api/status');
-                return await interaction.editReply('API: ' + labels[status.api] + '\nBase de datos: ' +
+                return await interaction.editReply('API: ' + labels[status.api] + '\nDatabase: ' +
                     labels[status.database] + '\nBot: ' + labels[status.bot] + '\n' + new URL('/status', site).href);
             }
             const [, action, buttonId] = button ? interaction.customId.split(':') : [];
@@ -163,15 +163,15 @@ function setup(secret = configuredSecret()) {
                 id: button ? buttonId : interaction.options.getString('id'), requestId: interaction.id,
             };
             let target;
-            if (command === 'retar') {
-                target = interaction.options.getUser('rival', true);
-                if (target.bot) throw new Error('Elige una persona como rival.');
+            if (command === 'challenge') {
+                target = interaction.options.getUser('opponent', true);
+                if (target.bot) throw new Error('Choose a human opponent.');
                 Object.assign(payload, {
-                    rival: actor(target), minutes: interaction.options.getInteger('minutos') ?? 10,
-                    increment: interaction.options.getInteger('incremento') ?? 5,
+                    rival: actor(target), minutes: interaction.options.getInteger('minutes') ?? 10,
+                    increment: interaction.options.getInteger('increment') ?? 5,
                 });
             }
-            if (command === 'mover') payload.move = interaction.options.getString('jugada', true);
+            if (command === 'move') payload.move = interaction.options.getString('move', true);
             const game = await request('/api/bot/game', payload);
             const message = renderGame(game);
             if (target) {
@@ -180,12 +180,12 @@ function setup(secret = configuredSecret()) {
             }
             if (button) {
                 await interaction.message.edit(message).catch(() => {});
-                return await interaction.editReply('Reto actualizado. ' + new URL('/partidas/' + game.id, site).href);
+                return await interaction.editReply('Challenge updated. ' + new URL('/games/' + game.id, site).href);
             }
             await interaction.editReply(message);
         } catch (error) {
             const message = error.name === 'TimeoutError' || error instanceof SyntaxError || error instanceof TypeError
-                ? 'El sitio de ajedrez no respondió. Puedes volver a intentarlo.' : error.message;
+                ? 'The chess website did not respond. Please try again.' : error.message;
             await interaction.editReply({ content: message, allowedMentions: noMentions }).catch(() => {});
         }
     }

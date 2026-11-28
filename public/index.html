@@ -1,10 +1,11 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#f4f1e8">
-    <title>Miras UICS · Ajedrez en Discord</title>
+    <title>Chess on Discord</title>
+    <link rel="icon" type="image/png" href="/assets/chess-icon.png">
     <script src="/theme.js"></script>
     <link rel="stylesheet" href="/styles.css">
     <link rel="stylesheet" href="/generated/board.css">
@@ -12,20 +13,20 @@
 </head>
 <body>
     <header class="top">
-        <nav class="shell" aria-label="Navegación principal">
-            <a class="wordmark" href="/">Miras UICS</a>
+        <nav class="shell" aria-label="Main navigation">
+            <a class="wordmark" href="/">Play</a>
             <div class="links">
-                <a href="/status">Estado</a>
+                <a href="/status">Status</a>
                 <label class="board-picker"><svg class="action-icon" aria-hidden="true"><use href="/assets/actions.svg#board"/></svg>
-                    <select id="board-theme" aria-label="Tema del tablero">
-                        <option value="lichess">Tablero Lichess</option>
-                        <option value="green">Tablero verde</option>
+                    <select id="board-theme" aria-label="Board theme">
+                        <option value="lichess">Lichess board</option>
+                        <option value="green">Green board</option>
                     </select>
                 </label>
-                <button type="button" id="theme-toggle" aria-label="Modo oscuro" aria-pressed="false">
-                    <svg class="action-icon" aria-hidden="true"><use href="/assets/actions.svg#theme"/></svg><span>Tema oscuro</span>
+                <button type="button" id="theme-toggle" aria-label="Dark mode" aria-pressed="false">
+                    <svg class="action-icon" aria-hidden="true"><use href="/assets/actions.svg#theme"/></svg><span>Dark theme</span>
                 </button>
-                <a id="top-login" href="/auth/login">Entrar</a>
+                <a id="top-login" href="/auth/login">Sign in</a>
                 <span id="profile" hidden></span>
             </div>
         </nav>
@@ -34,11 +35,11 @@
         <section id="home">
             <div class="hero">
                 <div class="hero-copy">
-                    <p class="eyebrow">Ajedrez en Discord</p>
-                    <h1>Juega al ajedrez</h1>
-                    <p>Reta a alguien con su UID o con <code>/ajedrez retar</code>. Sigue la partida en el chat, en la Actividad o en este tablero.</p>
-                    <a class="primary" id="login" href="/auth/login">Entrar con Discord</a>
-                    <p id="activity-login" role="status" hidden>Conectando con Discord…</p>
+                    <p class="eyebrow">Chess on Discord</p>
+                    <h1>Play chess</h1>
+                    <p>Challenge a player by UID or use <code>/chess challenge</code>. Continue the same game in chat, in the Activity, or on this board.</p>
+                    <a class="primary" id="login" href="/auth/login">Sign in with Discord</a>
+                    <p id="activity-login" role="status" hidden>Connecting to Discord…</p>
                 </div>
                 <div class="board-pair demo" aria-hidden="true">
                     <div id="preview-lichess" class="lichess-board"></div>
@@ -47,95 +48,95 @@
             </div>
             <div class="below">
                 <section class="panel" id="challenge-panel" hidden>
-                    <h2>Retar a un jugador</h2>
+                    <h2>Challenge a player</h2>
                     <form id="challenge">
-                        <label for="rival-uid">UID de tu rival</label>
-                        <input id="rival-uid" required inputmode="numeric" pattern="[1-9][0-9]{0,18}" placeholder="Ej. 1">
+                        <label for="rival-uid">Your opponent’s UID</label>
+                        <input id="rival-uid" required inputmode="numeric" pattern="[1-9][0-9]{0,18}" placeholder="e.g. 1">
                         <div class="form-row challenge-clock">
-                            <label for="challenge-minutes">Minutos por jugador
+                            <label for="challenge-minutes">Minutes per player
                                 <input id="challenge-minutes" type="number" min="1" max="180" value="10" required>
                             </label>
-                            <label for="challenge-increment">Incremento en segundos
+                            <label for="challenge-increment">Increment in seconds
                                 <input id="challenge-increment" type="number" min="0" max="60" value="5" required>
                             </label>
                         </div>
-                        <button type="submit" class="icon-action"><svg class="action-icon" aria-hidden="true"><use href="/assets/actions.svg#challenge"/></svg>Enviar reto</button>
+                        <button type="submit" class="icon-action"><svg class="action-icon" aria-hidden="true"><use href="/assets/actions.svg#challenge"/></svg>Send challenge</button>
                         <p class="error" id="challenge-error" role="alert"></p>
                     </form>
                 </section>
                 <section class="panel">
-                    <h2>Buscar partida</h2>
+                    <h2>Find a game</h2>
                     <form id="lookup">
-                        <label for="game-id">Número de partida</label>
+                        <label for="game-id">Game number</label>
                         <div class="form-row">
-                            <input id="game-id" required inputmode="numeric" pattern="[1-9][0-9]{0,18}" placeholder="Ej. 1">
-                            <button type="submit" class="icon-action"><svg class="action-icon" aria-hidden="true"><use href="/assets/actions.svg#search"/></svg>Ver partida</button>
+                            <input id="game-id" required inputmode="numeric" pattern="[1-9][0-9]{0,18}" placeholder="e.g. 1">
+                            <button type="submit" class="icon-action"><svg class="action-icon" aria-hidden="true"><use href="/assets/actions.svg#search"/></svg>Open game</button>
                         </div>
                     </form>
                 </section>
                 <section class="panel">
-                    <h2>Mis partidas</h2>
-                    <ul id="recent" class="plain"><li>Entra con Discord para ver tus partidas.</li></ul>
+                    <h2>My games</h2>
+                    <ul id="recent" class="plain"><li>Sign in with Discord to see your games.</li></ul>
                 </section>
             </div>
         </section>
         <section id="game" hidden>
-            <div class="heading-row"><h1 id="game-title">Partida</h1><a href="/">Mis partidas</a></div>
+            <div class="heading-row"><h1 id="game-title">Game</h1><a href="/">My games</a></div>
             <div class="game-layout">
                 <div>
                     <div id="black" class="player"></div>
-                    <div class="board-pair" role="group" aria-label="Tablero de ajedrez">
+                    <div class="board-pair" role="group" aria-label="Chessboard">
                         <div id="lichess-board" class="lichess-board"></div>
                         <div id="board" class="board board-green"></div>
                     </div>
                     <div id="white" class="player"></div>
                 </div>
                 <section class="panel">
-                    <h2>Jugadas</h2>
+                    <h2>Moves</h2>
                     <p id="game-state" role="status"></p>
                     <ol class="moves" id="moves"></ol>
                     <form id="move-form" hidden>
-                        <label for="move">Jugada</label>
+                        <label for="move">Move</label>
                         <div class="form-row">
-                            <input id="move" maxlength="30" required autocomplete="off" placeholder="Nf3 o g1f3">
-                            <button type="submit">Mover</button>
+                            <input id="move" maxlength="30" required autocomplete="off" placeholder="Nf3 or g1f3">
+                            <button type="submit">Play move</button>
                         </div>
                     </form>
-                    <label id="promotion-control" hidden>Promoción
-                        <select id="promotion"><option value="q">Dama</option><option value="r">Torre</option><option value="b">Alfil</option><option value="n">Caballo</option></select>
+                    <label id="promotion-control" hidden>Promotion
+                        <select id="promotion"><option value="q">Queen</option><option value="r">Rook</option><option value="b">Bishop</option><option value="n">Knight</option></select>
                     </label>
                     <div class="actions">
-                        <button data-action="accept" hidden>Aceptar</button>
-                        <button data-action="decline" hidden>Rechazar</button>
-                        <button data-action="cancel" hidden>Cancelar</button>
-                        <button data-action="draw" hidden>Ofrecer tablas</button>
-                        <button data-action="claim" hidden>Reclamar tablas</button>
-                        <button data-action="resign" hidden>Rendirse</button>
-                        <a id="download" hidden>Descargar PGN</a>
+                        <button data-action="accept" hidden>Accept</button>
+                        <button data-action="decline" hidden>Decline</button>
+                        <button data-action="cancel" hidden>Cancel</button>
+                        <button data-action="draw" hidden>Offer a draw</button>
+                        <button data-action="claim" hidden>Claim a draw</button>
+                        <button data-action="resign" hidden>Resign</button>
+                        <a id="download" hidden>Download PGN</a>
                     </div>
                     <p id="game-error" class="error" role="alert"></p>
                 </section>
             </div>
         </section>
         <section id="status" hidden>
-            <p class="eyebrow">Miras UICS</p>
-            <h1>Estado del servicio</h1>
-            <p id="status-description" role="status">Consultando los servicios…</p>
+            <h1>Service status</h1>
+            <p id="status-description" role="status">Checking services…</p>
             <dl class="panel services">
-                <div><dt>Sitio web</dt><dd id="web-state">Disponible</dd></div>
-                <div><dt>API de partidas</dt><dd id="api-state">Consultando</dd></div>
-                <div><dt>Base de datos</dt><dd id="database-state">Consultando</dd></div>
-                <div><dt>Bot de Discord</dt><dd id="bot-state">Consultando</dd></div>
+                <div><dt>Website</dt><dd id="web-state">Operational</dd></div>
+                <div><dt>Game API</dt><dd id="api-state">Checking</dd></div>
+                <div><dt>Database</dt><dd id="database-state">Checking</dd></div>
+                <div><dt>Discord bot</dt><dd id="bot-state">Checking</dd></div>
             </dl>
             <p id="last-bot"></p>
         </section>
     </main>
     <footer class="shell">
-        <a href="/">Miras UICS</a>
+        <a href="/">Home</a>
         <div class="footer-links">
-            <a href="/terminos">Términos de servicio</a>
-            <a href="/condiciones">Condiciones de uso</a>
-            <a href="https://github.com/ElGamer7876/chess-bot-discord">Código fuente en GitHub</a>
+            <a href="/terms">Terms of Service</a>
+            <a href="/conditions">Conditions of Use</a>
+            <a href="/privacy">Privacy Policy</a>
+            <a href="https://github.com/ElGamer7876/chess-bot-discord">Source code on GitHub</a>
         </div>
     </footer>
 </body>

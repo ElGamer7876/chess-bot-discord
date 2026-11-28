@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f4f1e8">
+    <title>Privacy Policy</title>
+    <link rel="icon" type="image/png" href="/assets/chess-icon.png">
+    <script src="/theme.js"></script>
+    <script src="/privacy.js" defer></script>
+    <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+    <header class="top">
+        <nav class="shell" aria-label="Main navigation">
+            <a class="wordmark" href="/">Play</a>
+            <div class="links"><a href="/status">Status</a><button type="button" id="theme-toggle" aria-label="Dark mode" aria-pressed="false">Dark theme</button></div>
+        </nav>
+    </header>
+    <main class="shell policy">
+        <h1>Privacy Policy</h1>
+        <p>This policy covers the chess website, Discord commands, and the Discord Activity.</p>
+        <section>
+            <h2>Information we use</h2>
+            <p>When you sign in or use a command, we use your Discord user ID and display name to identify your player profile. The profile has its own numeric UID. We store the players, moves, clocks, results, and request identifiers used to synchronize games and prevent duplicate moves.</p>
+            <p>On the website we use session cookies for sign-in and browser storage for your theme settings. The Activity uses your Discord sign-in to connect its board to your profile.</p>
+        </section>
+        <section>
+            <h2>Who can see information</h2>
+            <p>Discord processes sign-in and command interactions. The infrastructure providers process the information needed to operate the website and the bot. Players see their pending challenges. After a challenge is resolved, people with its game number can see the players’ display names, moves, and recorded result. Messages posted by the bot are visible according to Discord channel permissions.</p>
+        </section>
+        <section>
+            <h2>Retention and deletion</h2>
+            <p>We keep your profile and game records to let you continue games and view their history. You can remove your profile below. This removes the Discord account link and replaces the display name in stored games. The anonymized game record remains so other participants can see their games. Discord messages and previously downloaded PGNs are handled separately by Discord or whoever holds a copy.</p>
+            <div class="panel" id="privacy-account">
+                <a id="privacy-login" href="/auth/login?next=%2Fprivacy">Sign in with Discord to manage your profile</a>
+                <form id="delete-profile" hidden>
+                    <label><input type="checkbox" required> I want to permanently remove my profile and unlink it from my games.</label>
+                    <button type="submit">Delete my profile</button>
+                </form>
+                <p id="privacy-feedback" role="status" hidden></p>
+            </div>
+        </section>
+    </main>
+    <footer class="shell"><a href="/">Home</a><div class="footer-links"><a href="/terms">Terms of Service</a><a href="/conditions">Conditions of Use</a></div></footer>
+</body>
+</html>

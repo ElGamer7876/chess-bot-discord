@@ -31,17 +31,18 @@ async function initialize() {
 async function player(client, user) {
     const { id, name } = user || {};
     if (typeof id !== 'string' || !/^\d{16,22}$/.test(id)) {
-        throw new GameError('Identidad de Discord inválida.');
+        throw new GameError('Invalid Discord identity.');
     }
     const current = await client.query('SELECT uid, name FROM players WHERE discord_id = $1', [id]);
     if (typeof name !== 'string' || !name.trim() || name.length > 100) {
         if (name === undefined && current.rowCount) return current.rows[0];
-        throw new GameError('Identidad de Discord inválida.');
+        throw new GameError('Invalid Discord identity.');
     }
     if (current.rows[0]?.name === name) return current.rows[0];
     if (current.rowCount) {
-        return (await client.query('UPDATE players SET name = $2 WHERE discord_id = $1 RETURNING uid, name',
-            [id, name])).rows[0];
+        const updated = await client.query('UPDATE players SET name = $2 WHERE discord_id = $1 RETURNING uid, name', [id, name]);
+        if (!updated.rowCount) throw new GameError('The profile changed. Please sign in again.', 409);
+        return updated.rows[0];
     }
     return (await client.query(`INSERT INTO players (discord_id, name) VALUES ($1, $2)
         ON CONFLICT (discord_id) DO UPDATE SET name = excluded.name RETURNING uid, name`, [id, name])).rows[0];
@@ -49,13 +50,13 @@ async function player(client, user) {
 
 async function getLocked(client, id) {
     const { rows } = await client.query(gameQuery + ' WHERE g.id = $1 FOR UPDATE OF g', [id]);
-    if (!rows[0]) throw new GameError('No encontramos esa partida.', 404);
+    if (!rows[0]) throw new GameError('Game not found.', 404);
     return rows[0];
 }
 
-function validId(id, label = 'un número de partida') {
+function validId(id, label = 'a game number') {
     if (typeof id !== 'string' || !/^[1-9]\d{0,18}$/.test(id) || BigInt(id) > 9223372036854775807n) {
-        throw new GameError('Introduce ' + label + ' válido.');
+        throw new GameError('Enter a valid value for ' + label + '.');
     }
     return id;
 }
@@ -64,7 +65,7 @@ async function readGame(id, uid) {
     return transaction(async client => {
         const game = await getLocked(client, validId(id));
         if (game.state.status === 'pending' && uid !== game.white_uid && uid !== game.black_uid) {
-            throw new GameError('Este reto es para sus participantes.', 403);
+            throw new GameError('Only the players in this challenge can view it.', 403);
         }
         const now = Date.now();
         const previous = game.state.status;
@@ -81,11 +82,11 @@ async function saveGame(client, game) {
 
 async function changeGame(actor, input, id) {
     if (!input || typeof input.requestId !== 'string' || !/^[\w-]{12,80}$/.test(input.requestId)) {
-        throw new GameError('Identificador de solicitud inválido.');
+        throw new GameError('Invalid request ID.');
     }
     const operation = input.operation;
     if (!['challenge', 'accept', 'decline', 'cancel', 'move', 'draw', 'claim', 'resign'].includes(operation)) {
-        throw new GameError('Acción desconocida.');
+        throw new GameError('Unknown action.');
     }
     return transaction(async client => {
         let user;
@@ -95,14 +96,14 @@ async function changeGame(actor, input, id) {
             await client.query('SELECT pg_advisory_xact_lock(1, 0)');
             user = await player(client, actor);
             if (input.rivalUid !== undefined) {
-                const { rows } = await client.query('SELECT uid FROM players WHERE uid = $1',
-                    [validId(input.rivalUid, 'un UID')]);
+                const { rows } = await client.query("SELECT uid FROM players WHERE uid = $1 AND discord_id NOT LIKE 'deleted:%'",
+                    [validId(input.rivalUid, 'a UID')]);
                 rival = rows[0];
-                if (!rival) throw new GameError('No encontramos ningún jugador con ese UID.', 404);
+                if (!rival) throw new GameError('No player has that UID.', 404);
             } else if (input.rival && actor.id !== input.rival.id) {
                 rival = await player(client, input.rival);
             }
-            if (!rival || user.uid === rival.uid) throw new GameError('Elige otro jugador.');
+            if (!rival || user.uid === rival.uid) throw new GameError('Choose another player.');
         } else {
             user = await player(client, actor);
         }
@@ -112,7 +113,7 @@ async function changeGame(actor, input, id) {
         const previous = request.rows[0];
         if (previous) {
             if (previous.operation !== operation || (id && previous.game_id !== id)) {
-                throw new GameError('Esta solicitud ya se usó para otra acción.', 409);
+                throw new GameError('This request was already used for another action.', 409);
             }
             return snapshot(await getLocked(client, previous.game_id), Date.now());
         }
@@ -123,7 +124,7 @@ async function changeGame(actor, input, id) {
             const { minutes, increment } = input;
             if (!Number.isInteger(minutes) || minutes < 1 || minutes > 180 ||
                 !Number.isInteger(increment) || increment < 0 || increment > 60) {
-                throw new GameError('El ritmo admite 1–180 minutos y 0–60 segundos de incremento.');
+                throw new GameError('Choose 1–180 minutes and an increment of 0–60 seconds.');
             }
             const created = await client.query('INSERT INTO games (white_uid, black_uid, state) VALUES ($1, $2, $3) RETURNING id',
                 [user.uid, rival.uid, newGame(minutes, increment)]);
@@ -132,7 +133,7 @@ async function changeGame(actor, input, id) {
             game = await getLocked(client, validId(id));
             now = Date.now();
             const hasMove = typeof input.move === 'string' && input.move.trim() && input.move.length <= 30;
-            if (operation === 'move' && !hasMove) throw new GameError('Introduce una jugada.');
+            if (operation === 'move' && !hasMove) throw new GameError('Enter a move.');
             play(game, user.uid, operation, hasMove ? input.move.trim() : null, now);
             await saveGame(client, game);
         }
@@ -151,4 +152,15 @@ async function recentGames(uid) {
     }));
 }
 
-module.exports = { db, initialize, player, readGame, changeGame, recentGames };
+async function removeProfile(identity) {
+    await transaction(async client => {
+        const result = await client.query(
+            "UPDATE players SET discord_id = 'deleted:' || uid::text, name = 'Deleted player' WHERE discord_id = $1 AND uid = $2 RETURNING uid",
+            [identity.id, identity.uid],
+        );
+        if (!result.rowCount) throw new GameError('The profile is already unavailable.', 404);
+        await client.query('DELETE FROM game_requests WHERE actor = $1', [identity.uid]);
+    });
+}
+
+module.exports = { db, initialize, player, readGame, changeGame, recentGames, removeProfile };

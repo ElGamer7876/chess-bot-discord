@@ -9,7 +9,7 @@
         document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#13231e' : '#f4f1e8');
         const toggle = document.getElementById('theme-toggle');
         if (toggle) {
-            (toggle.querySelector('span') ?? toggle).textContent = dark ? 'Tema claro' : 'Tema oscuro';
+            (toggle.querySelector('span') ?? toggle).textContent = dark ? 'Light theme' : 'Dark theme';
             toggle.setAttribute('aria-pressed', String(dark));
         }
     }
@@ -24,7 +24,7 @@
     document.addEventListener('DOMContentLoaded', () => {
         apply(root.dataset.theme);
         if (window.parent !== window && new URLSearchParams(location.search).has('frame_id')) {
-            for (const link of document.querySelectorAll('a[href="/"], a[href="/status"], a[href="/terminos"], a[href="/condiciones"]')) {
+            for (const link of document.querySelectorAll('a[href="/"], a[href="/status"], a[href="/terms"], a[href="/conditions"], a[href="/privacy"]')) {
                 link.href = link.getAttribute('href') + location.search;
             }
         }

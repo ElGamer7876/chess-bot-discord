@@ -3,9 +3,9 @@ import { Chessground, boardSettings, isPromotion } from '/generated/board.js';
 const byId = id => document.getElementById(id);
 const files = 'abcdefgh';
 const symbols = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
-const pieces = { k: 'rey', q: 'dama', r: 'torre', b: 'alfil', n: 'caballo', p: 'peón' };
+const pieces = { k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' };
 const startFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
-const gameId = /^\/partidas\/([1-9]\d*)\/?$/.exec(location.pathname)?.[1];
+const gameId = /^\/(?:games|partidas)\/([1-9]\d*)\/?$/.exec(location.pathname)?.[1];
 const statusPage = /^\/status\/?$/.test(location.pathname);
 const embedded = window.parent !== window && new URLSearchParams(location.search).has('frame_id');
 const internalPath = path => path + (embedded ? location.search : '');
@@ -28,7 +28,7 @@ async function api(path, body) {
         signal: AbortSignal.timeout(8000),
     });
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'No se pudo consultar el servicio.');
+    if (!response.ok) throw new Error(data.error || 'Could not reach the service.');
     return data;
 }
 
@@ -53,7 +53,7 @@ function board(node, fen, live) {
             element.type = 'button';
             element.dataset.square = square;
             element.setAttribute('aria-pressed', String(selection === square));
-            element.setAttribute('aria-label', square + (piece ? ' · ' + pieces[type] + (white ? ' blanco' : ' negro') : ' · vacía'));
+            element.setAttribute('aria-label', square + (piece ? ' · ' + pieces[type] + (white ? ' white' : ' black') : ' · empty'));
             element.addEventListener('click', () => selectSquare(square, piece, ownColor));
         }
         if (index % 8 === 0 || index >= 56) {
@@ -151,14 +151,14 @@ function showGame(data) {
         byId('moves').replaceChildren(...rows);
         byId('moves').scrollTop = byId('moves').scrollHeight;
     }
-    byId('game-title').textContent = 'Partida #' + data.id;
+    byId('game-title').textContent = 'Game #' + data.id;
     const rivalOffer = data.drawOffer && profile && data.drawOffer !== profile.uid;
     const active = data.status === 'active';
     const pending = data.status === 'pending';
     const participant = profile && [data.white.uid, data.black.uid].includes(profile.uid);
     const message = data.result ? data.result + ' · ' + data.reason :
-        pending ? 'El reto está pendiente.' : active ?
-            (canMove() ? 'Tu turno.' : 'Turno de ' + (data.turn === 'w' ? data.white.name : data.black.name) + '.') : 'Reto cancelado.';
+        pending ? 'Challenge pending.' : active ?
+            (canMove() ? 'Your turn.' : 'To move: ' + (data.turn === 'w' ? data.white.name : data.black.name) + '.') : 'Challenge canceled.';
     if (byId('game-state').textContent !== message) byId('game-state').textContent = message;
     for (const button of document.querySelectorAll('[data-action]')) {
         const action = button.dataset.action;
@@ -166,8 +166,8 @@ function showGame(data) {
             ['accept', 'decline'].includes(action) && profile.uid === data.black.uid) :
             active && (['draw', 'resign'].includes(action) || (action === 'claim' && data.claim && canMove())));
         button.disabled = sending;
-        if (action === 'draw') button.textContent = rivalOffer ? 'Aceptar tablas' :
-            data.drawOffer ? 'Tablas ofrecidas' : 'Ofrecer tablas';
+        if (action === 'draw') button.textContent = rivalOffer ? 'Accept draw' :
+            data.drawOffer ? 'Draw offered' : 'Offer a draw';
     }
     byId('move-form').hidden = !canMove();
     byId('move-form').querySelector('button').disabled = sending;
@@ -175,7 +175,7 @@ function showGame(data) {
     if (data.result && !pgnUrl) {
         pgnUrl = URL.createObjectURL(new Blob([data.pgn], { type: 'application/x-chess-pgn' }));
         download.href = pgnUrl;
-        download.download = 'partida-' + data.id + '.pgn';
+        download.download = 'game-' + data.id + '.pgn';
     }
     download.hidden = !data.result;
     updateClocks();
@@ -216,24 +216,24 @@ async function act(operation, move) {
 }
 
 async function updateStatus() {
-    const labels = { operational: 'Disponible', unavailable: 'Sin conexión', unknown: 'Sin señal' };
+    const labels = { operational: 'Operational', unavailable: 'Offline', unknown: 'No signal' };
     try {
         const response = await api('/api/status');
         for (const key of ['api', 'database', 'bot']) {
             byId(key + '-state').dataset.state = response[key];
             byId(key + '-state').textContent = labels[response[key]];
         }
-        byId('status-description').textContent = 'Última consulta: ' + new Date(response.checkedAt).toLocaleTimeString('es');
+        byId('status-description').textContent = 'Last checked: ' + new Date(response.checkedAt).toLocaleTimeString('en');
         byId('last-bot').textContent = response.observedAt ?
-            'Última señal del bot: ' + new Date(response.observedAt).toLocaleString('es') : 'Esperando la primera señal del bot.';
+            'Last bot heartbeat: ' + new Date(response.observedAt).toLocaleString('en') : 'Waiting for the first bot heartbeat.';
     } catch {
         byId('api-state').dataset.state = 'unavailable';
-        byId('api-state').textContent = 'Sin conexión';
+        byId('api-state').textContent = 'Offline';
         for (const key of ['database', 'bot']) {
             byId(key + '-state').dataset.state = 'unknown';
-            byId(key + '-state').textContent = 'Sin datos actuales';
+            byId(key + '-state').textContent = 'No current data';
         }
-        byId('status-description').textContent = 'La consulta del estado falló. Se volverá a intentar.';
+        byId('status-description').textContent = 'The status check failed. Retrying shortly.';
     }
 }
 
@@ -250,7 +250,7 @@ async function activityProfile() {
     try {
         await Promise.race([
             sdk.ready(),
-            new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Discord no respondió.')), 12000); }),
+            new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Discord did not respond.')), 12000); }),
         ]);
     } finally {
         clearTimeout(timer);
@@ -283,7 +283,7 @@ function allowChallenges() {
                 if (!['TimeoutError', 'TypeError'].includes(error.name)) throw error;
                 created = await api('/api/games', request);
             }
-            location.assign(internalPath('/partidas/' + created.id));
+            location.assign(internalPath('/games/' + created.id));
         } catch (error) {
             byId('challenge-error').textContent = error.message;
             button.disabled = false;
@@ -301,16 +301,16 @@ async function updateRecent() {
         const items = games.map(item => {
             const li = document.createElement('li');
             const link = document.createElement('a');
-            link.href = internalPath('/partidas/' + item.id);
-            link.textContent = '#' + item.id + ' · ' + item.white + ' contra ' + item.black;
-            li.append(link, item.result ? ' · ' + item.result : item.status === 'pending' ? ' · Reto pendiente' : '');
+            link.href = internalPath('/games/' + item.id);
+            link.textContent = '#' + item.id + ' · ' + item.white + ' vs. ' + item.black;
+            li.append(link, item.result ? ' · ' + item.result : item.status === 'pending' ? ' · Challenge pending' : '');
             return li;
         });
         const empty = document.createElement('li');
-        empty.textContent = 'Aún no tienes partidas.';
+        empty.textContent = 'You have no games yet.';
         byId('recent').replaceChildren(...(items.length ? items : [empty]));
     } catch {
-        if (recentSignature === undefined) byId('recent').firstElementChild.textContent = 'No se pudieron cargar tus partidas.';
+        if (recentSignature === undefined) byId('recent').firstElementChild.textContent = 'Could not load your games.';
     }
 }
 
@@ -329,7 +329,7 @@ async function initialize() {
     }
     byId('lookup').addEventListener('submit', event => {
         event.preventDefault();
-        location.assign(internalPath('/partidas/' + byId('game-id').value));
+        location.assign(internalPath('/games/' + byId('game-id').value));
     });
     if (gameId) byId('top-login').href = '/auth/login?next=' + encodeURIComponent(location.pathname);
     if (embedded) {
@@ -343,7 +343,7 @@ async function initialize() {
         byId('profile').hidden = false;
     } catch (error) {
         if (embedded) {
-            byId('activity-login').textContent = 'No se pudo conectar con Discord. Cierra la Actividad e inténtalo de nuevo.';
+            byId('activity-login').textContent = 'Could not connect to Discord. Close the Activity and try again.';
             byId('game-error').textContent = error.message;
         }
     }
