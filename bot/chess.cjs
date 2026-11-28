@@ -12,8 +12,11 @@ const data = new SlashCommandBuilder()
     .setDescription('Play and view chess games')
     .addSubcommand(command => command.setName('challenge').setDescription('Challenge another player')
         .addUserOption(option => option.setName('opponent').setDescription('Player to challenge').setRequired(true))
+        .addStringOption(option => option.setName('pace').setDescription('Choose a preset or use custom minutes and increment')
+            .addChoices(...['Bullet', 'Blitz', 'Rapid', 'Daily'].map(name => ({ name, value: name.toLowerCase() }))))
         .addIntegerOption(option => option.setName('minutes').setDescription('Starting time per player in minutes').setMinValue(1).setMaxValue(180))
-        .addIntegerOption(option => option.setName('increment').setDescription('Seconds added per move').setMinValue(0).setMaxValue(60)))
+        .addIntegerOption(option => option.setName('increment').setDescription('Seconds added per move').setMinValue(0).setMaxValue(60))
+        .addBooleanOption(option => option.setName('rated').setDescription('Update each player’s Elo after the game')))
     .addSubcommand(command => idOption(command.setName('move').setDescription('Play a move'))
         .addStringOption(option => option.setName('move').setDescription('Example: Nf3, g1f3, or a7a8q').setRequired(true).setMaxLength(30)))
     .addSubcommand(command => idOption(command.setName('position').setDescription('View the board and whose turn it is')))
@@ -22,9 +25,21 @@ const data = new SlashCommandBuilder()
     .addSubcommand(command => idOption(command.setName('draw').setDescription('Offer or accept a draw')))
     .addSubcommand(command => idOption(command.setName('claim').setDescription('Claim a draw by repetition or the fifty-move rule')))
     .addSubcommand(command => idOption(command.setName('resign').setDescription('Resign from a game')))
-    .addSubcommand(command => command.setName('profile').setDescription('Find your chess UID'))
+    .addSubcommand(command => command.setName('profile').setDescription('Find your chess UID and ratings'))
     .addSubcommand(command => command.setName('status').setDescription('Check the service status'))
-    .addSubcommand(command => command.setName('open').setDescription('Launch the chess Activity in Discord'));
+    .addSubcommand(command => command.setName('open').setDescription('Launch the chess Activity in Discord'))
+    .addSubcommandGroup(group => {
+        group.setName('friends').setDescription('Search for players and manage friends')
+            .addSubcommand(command => command.setName('list').setDescription('Show your friends and pending requests'))
+            .addSubcommand(command => command.setName('search').setDescription('Find a player')
+                .addStringOption(option => option.setName('query').setDescription('Display name or chess UID').setRequired(true).setMaxLength(100)));
+        for (const [name, label] of [['request', 'Send a friend request'], ['accept', 'Accept an incoming request'],
+            ['remove', 'Remove a friend or dismiss a request']]) {
+            group.addSubcommand(command => command.setName(name).setDescription(label)
+                .addStringOption(option => option.setName('uid').setDescription('Player’s chess UID').setRequired(true).setMaxLength(19)));
+        }
+        return group;
+    });
 
 const operations = {
     challenge: 'challenge', move: 'move', position: 'view', accept: 'accept',
@@ -36,17 +51,19 @@ const pieces = {
     k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟',
 };
 const noMentions = { parse: [], repliedUser: false };
+const titleCase = name => name[0].toUpperCase() + name.slice(1);
 
 function actor(user) {
     return { id: user.id, name: user.globalName || user.username };
 }
 
 function safeName(name) {
-    return name.replace(/[\x00-\x1f`*_~|<>@]/g, '');
+    return name.replace(/[\x00-\x1f\x7f`*_~|<>@\\\[\]()#]/g, '');
 }
 
-function clock(ms) {
+function clock(ms, daily) {
     const sec = Math.ceil(ms / 1000);
+    if (daily && sec >= 3600) return Math.floor(sec / 86400) + 'd ' + Math.floor(sec % 86400 / 3600) + 'h';
     return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
 }
 
@@ -74,10 +91,21 @@ function renderGame(game) {
     if (game.status === 'active') state = 'To move: ' + safeName(turn.name) +
         (game.history.length ? ' · Last move: ' + game.history.at(-1) : '');
     if (game.result) state = game.result + ' · ' + game.reason;
+    const control = game.control;
+    const playerLine = (side, color) => {
+        const player = game[side];
+        const after = game.ratings?.[side]?.after;
+        const delta = after === undefined ? null : after - player.elo;
+        const elo = control && player.elo !== undefined ?
+            ' · ' + player.elo + (delta === null ? '' : ' → ' + after + ' (' + (delta >= 0 ? '+' : '') + delta + ')') : '';
+        return safeName(player.name) + ' (' + color + ')' + elo + ' · ' + clock(game[side + 'Ms'], control?.days);
+    };
     const content = [
         '**Game #' + game.id + '** · ' + state,
-        safeName(game.white.name) + ' (White) · ' + clock(game.whiteMs),
-        safeName(game.black.name) + ' (Black) · ' + clock(game.blackMs),
+        ...(control ? [titleCase(control.category) + ' · ' + (control.days ?
+            control.days + 'd per move' : control.minutes + '+' + control.increment) + ' · ' + (game.rated ? 'Rated' : 'Casual')] : []),
+        playerLine('white', 'White'),
+        playerLine('black', 'Black'),
         renderBoard(game.fen),
     ].join('\n');
     return { content, components, allowedMentions: noMentions };
@@ -123,6 +151,7 @@ function setup(secret = configuredSecret()) {
     async function run(interaction) {
         const button = interaction.isButton();
         const command = button ? null : interaction.options.getSubcommand();
+        const social = !button && interaction.options.getSubcommandGroup?.() === 'friends';
         if (command === 'open' && typeof interaction.launchActivity === 'function') {
             try {
                 await interaction.launchActivity();
@@ -146,11 +175,24 @@ function setup(secret = configuredSecret()) {
             return;
         }
         if (button) await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-        else await interaction.deferReply({ flags: ['profile', 'status'].includes(command) ? MessageFlags.Ephemeral : undefined });
+        else await interaction.deferReply({ flags: social || ['profile', 'status'].includes(command) ? MessageFlags.Ephemeral : undefined });
         try {
+            if (social) {
+                const result = await request('/api/bot/friends', {
+                    actor: actor(interaction.user), operation: command,
+                    query: interaction.options.getString('query'), uid: interaction.options.getString('uid'),
+                });
+                const relationships = { friend: 'Friend', incoming: 'Incoming request', outgoing: 'Request sent' };
+                const content = Array.isArray(result) ? result.slice(0, 12).map(item =>
+                    safeName(item.name) + ' · UID ' + item.uid +
+                    (item.relationship ? ' · ' + relationships[item.relationship] : '')).join('\n') +
+                    (result.length > 12 ? '\nSee more on the web board.' : '') : 'Friend list updated.';
+                return await interaction.editReply({ content: content || 'No players found.', allowedMentions: noMentions });
+            }
             if (command === 'profile') {
                 const profile = await request('/api/bot/profile', { actor: actor(interaction.user) });
-                return await interaction.editReply('Your chess UID is **' + profile.uid + '**.');
+                const elo = profile.ratings?.map(item => titleCase(item.category) + ': **' + item.elo + '**').join(' · ');
+                return await interaction.editReply('Your chess UID is **' + profile.uid + '**.' + (elo ? '\n' + elo : ''));
             }
             if (command === 'status') {
                 const status = await request('/api/status');
@@ -166,9 +208,13 @@ function setup(secret = configuredSecret()) {
             if (command === 'challenge') {
                 target = interaction.options.getUser('opponent', true);
                 if (target.bot) throw new Error('Choose a human opponent.');
+                const preset = interaction.options.getString('pace');
+                const minutes = interaction.options.getInteger('minutes');
+                const increment = interaction.options.getInteger('increment');
+                if (preset && (minutes !== null || increment !== null)) throw new Error('Choose a preset or enter a custom clock.');
                 Object.assign(payload, {
-                    rival: actor(target), minutes: interaction.options.getInteger('minutes') ?? 10,
-                    increment: interaction.options.getInteger('increment') ?? 5,
+                    rival: actor(target), preset: preset ?? undefined, minutes: minutes ?? 10,
+                    increment: increment ?? 5, rated: interaction.options.getBoolean('rated') ?? false,
                 });
             }
             if (command === 'move') payload.move = interaction.options.getString('move', true);

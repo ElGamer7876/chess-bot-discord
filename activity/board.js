@@ -1,8 +1,9 @@
 import { Chessground } from '@lichess-org/chessground';
-import { Chess } from 'chessops/chess';
+import { Chess, castlingSide } from 'chessops/chess';
 import { chessgroundDests } from 'chessops/compat';
-import { parseFen } from 'chessops/fen';
-import { parseSquare } from 'chessops/util';
+import { makeFen, parseFen } from 'chessops/fen';
+import { parseSan } from 'chessops/san';
+import { makeSquare } from 'chessops/util';
 import '@lichess-org/chessground/assets/chessground.base.css';
 import '@lichess-org/chessground/assets/chessground.brown.css';
 import '@lichess-org/chessground/assets/chessground.cburnett.css';
@@ -22,9 +23,18 @@ export function boardSettings(fen, enabled) {
     };
 }
 
-export function isPromotion(fen, from, to) {
-    const position = parseFen(fen).unwrap();
-    return (to[1] === '1' || to[1] === '8') && position.board.getRole(parseSquare(from)) === 'pawn';
+export function reviewPosition(history, ply) {
+    const chess = Chess.default();
+    let lastMove = null;
+    for (const san of history.slice(0, ply)) {
+        const move = parseSan(chess, san);
+        if (!move) throw new Error('Invalid move history.');
+        const castle = castlingSide(chess, move);
+        const target = castle ? (castle === 'h' ? 'g' : 'c') + (chess.turn === 'white' ? '1' : '8') : makeSquare(move.to);
+        lastMove = [makeSquare(move.from), target];
+        chess.play(move);
+    }
+    return { fen: makeFen(chess.toSetup()), lastMove };
 }
 
 export { Chessground };

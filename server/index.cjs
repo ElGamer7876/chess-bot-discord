@@ -1,7 +1,8 @@
 const express = require('express');
 const { join } = require('node:path');
 const { randomBytes, createHmac, timingSafeEqual } = require('node:crypto');
-const { db, initialize, player, changeGame, readGame, recentGames, removeProfile } = require('./store.cjs');
+const { db, initialize, player, changeGame, readGame, recentGames, ratings, expireGames,
+    friends, findPlayers, changeFriend, removeProfile } = require('./store.cjs');
 const { GameError } = require('./game.mjs');
 
 const app = express();
@@ -124,6 +125,21 @@ function safeReturn(path) {
 app.get('/api/config', (_req, res) => res.json({ clientId }));
 app.post('/api/activity/session', asyncRoute(async (req, res) => res.json(await authorize(req.body?.code, false))));
 app.get('/api/me', asyncRoute(async (req, res) => res.json(await player(db, await requireSession(req)))));
+app.get('/api/me/ratings', asyncRoute(async (req, res) => {
+    res.json(await ratings((await requireSession(req)).uid));
+}));
+app.get('/api/friends', asyncRoute(async (req, res) => {
+    res.json(await friends((await requireSession(req)).uid));
+}));
+app.get('/api/players', asyncRoute(async (req, res) => {
+    res.json(await findPlayers((await requireSession(req)).uid, req.query.q));
+}));
+app.post('/api/friends/:uid', asyncRoute(async (req, res) => {
+    const user = await requireSession(req);
+    if (!req.is('application/json')) throw new GameError('Send a valid friendship action.');
+    await changeFriend(user.uid, req.params.uid, req.body?.operation);
+    res.json({ updated: true });
+}));
 app.post('/api/me/delete', asyncRoute(async (req, res) => {
     if (!req.is('application/json') || req.get('origin') !== origin.origin || req.body?.confirm !== true) {
         throw new GameError('Confirm deletion from this website.', 403);
@@ -140,8 +156,8 @@ app.post('/api/games', asyncRoute(async (req, res) => {
     if (!req.is('application/json') || typeof req.body?.rivalUid !== 'string') {
         throw new GameError('Enter your opponent’s UID.');
     }
-    const { rivalUid, minutes, increment, requestId } = req.body;
-    res.status(201).json(await changeGame(user, { operation: 'challenge', rivalUid, minutes, increment, requestId }));
+    const { rivalUid, minutes, increment, days, preset, rated, requestId } = req.body;
+    res.status(201).json(await changeGame(user, { operation: 'challenge', rivalUid, minutes, increment, days, preset, rated, requestId }));
 }));
 app.get('/api/games/:id', asyncRoute(async (req, res) => {
     let uid;
@@ -164,7 +180,17 @@ app.use('/api/bot', (req, res, next) => {
     next();
 });
 app.post('/api/bot/profile', asyncRoute(async (req, res) => {
-    res.json(await player(db, req.body?.actor));
+    const profile = await player(db, req.body?.actor);
+    res.json({ ...profile, ratings: await ratings(profile.uid) });
+}));
+app.post('/api/bot/friends', asyncRoute(async (req, res) => {
+    const { actor, operation, uid, query } = req.body || {};
+    if (typeof actor?.name !== 'string') throw new GameError('Invalid Discord identity.');
+    const profile = await player(db, actor);
+    if (operation === 'list') return res.json(await friends(profile.uid));
+    if (operation === 'search') return res.json(await findPlayers(profile.uid, query));
+    await changeFriend(profile.uid, uid, operation);
+    res.json({ updated: true });
 }));
 app.post('/api/bot/game', asyncRoute(async (req, res) => {
     const { actor, id, ...input } = req.body || {};
@@ -213,7 +239,11 @@ app.use((error, _req, res, _next) => {
 
 if (require.main === module) {
     app.listen(Number(process.env.PORT || 3000), process.env.HOST || '127.0.0.1');
-    const prepare = () => initialize().catch(error => {
+    const sweep = async () => {
+        await expireGames().catch(error => console.error('Clock check:', error.message));
+        setTimeout(sweep, 15000).unref();
+    };
+    const prepare = () => initialize().then(sweep).catch(error => {
         console.error('PostgreSQL is unavailable:', error.message);
         setTimeout(prepare, 15000).unref();
     });

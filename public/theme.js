@@ -6,7 +6,7 @@
     function apply(theme) {
         const dark = theme === 'dark';
         root.dataset.theme = dark ? 'dark' : 'light';
-        document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#13231e' : '#f4f1e8');
+        document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#2e2924' : '#dbd6d0');
         const toggle = document.getElementById('theme-toggle');
         if (toggle) {
             (toggle.querySelector('span') ?? toggle).textContent = dark ? 'Light theme' : 'Dark theme';
@@ -24,8 +24,11 @@
     document.addEventListener('DOMContentLoaded', () => {
         apply(root.dataset.theme);
         if (window.parent !== window && new URLSearchParams(location.search).has('frame_id')) {
-            for (const link of document.querySelectorAll('a[href="/"], a[href="/status"], a[href="/terms"], a[href="/conditions"], a[href="/privacy"]')) {
-                link.href = link.getAttribute('href') + location.search;
+            for (const link of document.querySelectorAll('a[href^="/"]:not([href^="/auth/"])')) {
+                const url = new URL(link.href);
+                if (url.origin !== location.origin || url.search) continue;
+                url.search = location.search;
+                link.href = url.href;
             }
         }
         document.getElementById('theme-toggle')?.addEventListener('click', () => {

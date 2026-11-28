@@ -1,10 +1,34 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { newGame, play, position, expire, snapshot } = require('../server/game.mjs');
+const { newGame, timeControl, play, position, expire, snapshot } = require('../server/game.mjs');
 
 function match() {
     return { id: '1', white_uid: '1', white_name: 'Ana', black_uid: '2', black_name: 'Luis', state: newGame(5, 2) };
 }
+
+test('presets and custom clocks use the same time categories', () => {
+    for (const preset of ['bullet', 'blitz', 'rapid', 'daily']) {
+        assert.equal(timeControl({ preset }).category, preset);
+    }
+    assert.equal(timeControl({ minutes: 3, increment: 0 }).category, 'blitz');
+    assert.equal(timeControl({ minutes: 8, increment: 0 }).category, 'rapid');
+    assert.equal(timeControl({ minutes: 25, increment: 0 }).category, 'classical');
+});
+
+test('daily games give each player a fresh deadline on every turn', () => {
+    const game = match();
+    const day = 86_400_000;
+    game.state = newGame(undefined, undefined, timeControl({ preset: 'daily' }), true);
+    play(game, '2', 'accept', null, 1000);
+    play(game, '1', 'move', 'e4', day);
+    assert.equal(snapshot(game, day).blackMs, day);
+    play(game, '2', 'move', 'e5', 2 * day - 1000);
+    const restored = JSON.parse(JSON.stringify(game));
+    assert.equal(snapshot(restored, 2 * day - 1000).whiteMs, day);
+    expire(restored.state, position(restored.state), 3 * day - 1000);
+    assert.equal(restored.state.result, '0-1');
+    assert.match(snapshot(restored, 3 * day).pgn, /TimeControl "1\/86400"/);
+});
 
 test('the challenged player accepts and both interfaces share history and clocks', () => {
     const game = match();

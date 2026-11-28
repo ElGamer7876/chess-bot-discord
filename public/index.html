@@ -12,11 +12,15 @@
     <script type="module" src="/app.js"></script>
 </head>
 <body>
-    <header class="top">
+    <header class="top" id="top">
         <nav class="shell" aria-label="Main navigation">
             <a class="wordmark" href="/">Play</a>
-            <div class="links">
+            <div class="nav-pages">
+                <a href="/#my-games" id="games-link">My games</a>
+                <a href="/#friends-panel" id="friends-link" hidden>Friends</a>
                 <a href="/status">Status</a>
+            </div>
+            <div class="links">
                 <label class="board-picker"><svg class="action-icon" aria-hidden="true"><use href="/assets/actions.svg#board"/></svg>
                     <select id="board-theme" aria-label="Board theme">
                         <option value="lichess">Lichess board</option>
@@ -33,26 +37,66 @@
     </header>
     <main class="shell">
         <section id="home">
-            <div class="hero">
-                <div class="hero-copy">
-                    <p class="eyebrow">Chess on Discord</p>
-                    <h1>Play chess</h1>
-                    <p>Challenge a player by UID or use <code>/chess challenge</code>. Continue the same game in chat, in the Activity, or on this board.</p>
+            <div class="lobby">
+                <section class="lobby-play lobby__app" aria-labelledby="play-title">
+                    <h1 id="play-title" class="visually-hidden">Play chess</h1>
+                    <div class="lobby-tabs" aria-label="Lobby views">
+                        <button type="button" data-lobby-view="open-challenge" aria-pressed="true">Quick challenge</button>
+                        <button type="button" data-lobby-view="my-games" aria-pressed="false">My games</button>
+                        <button type="button" data-lobby-view="daily-games" aria-pressed="false">Correspondence</button>
+                    </div>
+                    <div id="open-challenge" class="lpools" aria-label="Challenge time control">
+                        <button class="lpool" type="button" data-pace="bullet" aria-pressed="false"><span class="clock">1+0</span>Bullet</button>
+                        <button class="lpool" type="button" data-pace="2+1" aria-pressed="false"><span class="clock">2+1</span>Bullet</button>
+                        <button class="lpool" type="button" data-pace="3+0" aria-pressed="false"><span class="clock">3+0</span>Blitz</button>
+                        <button class="lpool" type="button" data-pace="blitz" aria-pressed="false"><span class="clock">3+2</span>Blitz</button>
+                        <button class="lpool" type="button" data-pace="5+0" aria-pressed="false"><span class="clock">5+0</span>Blitz</button>
+                        <button class="lpool" type="button" data-pace="5+3" aria-pressed="false"><span class="clock">5+3</span>Blitz</button>
+                        <button class="lpool" type="button" data-pace="10+0" aria-pressed="false"><span class="clock">10+0</span>Rapid</button>
+                        <button class="lpool" type="button" data-pace="rapid" aria-pressed="true"><span class="clock">10+5</span>Rapid</button>
+                        <button class="lpool" type="button" data-pace="15+10" aria-pressed="false"><span class="clock">15+10</span>Rapid</button>
+                        <button class="lpool" type="button" data-pace="30+0" aria-pressed="false"><span class="clock">30+0</span>Classical</button>
+                        <button class="lpool" type="button" data-pace="30+20" aria-pressed="false"><span class="clock">30+20</span>Classical</button>
+                        <button class="lpool" type="button" data-pace="custom" aria-pressed="false">Custom</button>
+                    </div>
+                    <section class="panel" id="my-games" hidden>
+                        <h2 class="visually-hidden">My games</h2>
+                        <ul id="recent" class="plain"><li>Sign in with Discord to see your games.</li></ul>
+                    </section>
+                    <section class="panel" id="daily-games" hidden>
+                        <button class="lpool daily-challenge" type="button" data-pace="daily" aria-pressed="false"><span class="clock">1 day per move</span>Daily</button>
+                        <ul id="daily-recent" class="plain"><li>Sign in with Discord to see your Daily games.</li></ul>
+                    </section>
+                </section>
+                <div class="lobby-actions lobby__table">
+                <section class="panel" id="sign-in-panel">
+                    <h2>Play with a friend</h2>
+                    <p>Sign in to challenge a player or continue a Discord game.</p>
                     <a class="primary" id="login" href="/auth/login">Sign in with Discord</a>
                     <p id="activity-login" role="status" hidden>Connecting to Discord…</p>
-                </div>
-                <div class="board-pair demo" aria-hidden="true">
-                    <div id="preview-lichess" class="lichess-board"></div>
-                    <div id="preview-board" class="board board-green"></div>
-                </div>
-            </div>
-            <div class="below">
+                </section>
                 <section class="panel" id="challenge-panel" hidden>
                     <h2>Challenge a player</h2>
                     <form id="challenge">
                         <label for="rival-uid">Your opponent’s UID</label>
                         <input id="rival-uid" required inputmode="numeric" pattern="[1-9][0-9]{0,18}" placeholder="e.g. 1">
-                        <div class="form-row challenge-clock">
+                        <label for="challenge-pace">Time control</label>
+                        <select id="challenge-pace">
+                            <option value="bullet">Bullet · 1+0</option>
+                            <option value="2+1">Bullet · 2+1</option>
+                            <option value="3+0">Blitz · 3+0</option>
+                            <option value="blitz">Blitz · 3+2</option>
+                            <option value="5+0">Blitz · 5+0</option>
+                            <option value="5+3">Blitz · 5+3</option>
+                            <option value="10+0">Rapid · 10+0</option>
+                            <option value="rapid" selected>Rapid · 10+5</option>
+                            <option value="15+10">Rapid · 15+10</option>
+                            <option value="30+0">Classical · 30+0</option>
+                            <option value="30+20">Classical · 30+20</option>
+                            <option value="daily">Daily · 1 day per move</option>
+                            <option value="custom">Custom live clock</option>
+                        </select>
+                        <div class="form-row challenge-clock" id="custom-clock" hidden>
                             <label for="challenge-minutes">Minutes per player
                                 <input id="challenge-minutes" type="number" min="1" max="180" value="10" required>
                             </label>
@@ -60,6 +104,8 @@
                                 <input id="challenge-increment" type="number" min="0" max="60" value="5" required>
                             </label>
                         </div>
+                        <label for="challenge-rated">Game type</label>
+                        <select id="challenge-rated"><option value="casual">Casual</option><option value="rated">Rated</option></select>
                         <button type="submit" class="icon-action"><svg class="action-icon" aria-hidden="true"><use href="/assets/actions.svg#challenge"/></svg>Send challenge</button>
                         <p class="error" id="challenge-error" role="alert"></p>
                     </form>
@@ -74,27 +120,47 @@
                         </div>
                     </form>
                 </section>
-                <section class="panel">
-                    <h2>My games</h2>
-                    <ul id="recent" class="plain"><li>Sign in with Discord to see your games.</li></ul>
+                </div>
+                <div class="lobby-account lobby__side">
+                    <section class="panel" id="ratings-panel" hidden>
+                        <h2>My ratings</h2>
+                        <dl class="rating-list" id="ratings"></dl>
+                        <p class="error" id="ratings-error" role="status"></p>
+                    </section>
+                    <div class="board-pair demo" aria-hidden="true">
+                        <div id="preview-lichess" class="lichess-board"></div>
+                        <div id="preview-board" class="board board-green"></div>
+                    </div>
+                </div>
+                <section class="panel lobby-friends" id="friends-panel" hidden>
+                    <h2>Friends</h2>
+                    <form id="player-search" role="search" aria-label="Find players">
+                        <label for="player-query">Display name or UID</label>
+                        <div class="form-row">
+                            <input id="player-query" type="search" maxlength="100" required>
+                            <button type="submit" class="icon-action"><svg class="action-icon" aria-hidden="true"><use href="/assets/actions.svg#search"/></svg>Search</button>
+                        </div>
+                    </form>
+                    <div id="search-results" hidden><h3>Search results</h3><ul class="people" id="found-players"></ul></div>
+                    <h3>Requests and friends</h3>
+                    <ul class="people" id="friends"></ul>
+                    <p class="error" id="friends-error" role="status"></p>
                 </section>
             </div>
         </section>
         <section id="game" hidden>
-            <div class="heading-row"><h1 id="game-title">Game</h1><a href="/">My games</a></div>
             <div class="game-layout">
-                <div>
-                    <div id="black" class="player"></div>
-                    <div class="board-pair" role="group" aria-label="Chessboard">
+                <div class="game-board">
+                    <p class="panel" id="game-loading" role="status">Loading the position…</p>
+                    <div class="board-pair" id="game-board-view" role="group" aria-label="Chessboard" hidden>
                         <div id="lichess-board" class="lichess-board"></div>
                         <div id="board" class="board board-green"></div>
                     </div>
-                    <div id="white" class="player"></div>
                 </div>
-                <section class="panel">
-                    <h2>Moves</h2>
+                <section class="panel game-summary">
+                    <h1 id="game-title">Game</h1>
+                    <p id="game-control" class="game-control" hidden></p>
                     <p id="game-state" role="status"></p>
-                    <ol class="moves" id="moves"></ol>
                     <form id="move-form" hidden>
                         <label for="move">Move</label>
                         <div class="form-row">
@@ -115,6 +181,27 @@
                         <a id="download" hidden>Download PGN</a>
                     </div>
                     <p id="game-error" class="error" role="alert"></p>
+                    <a id="back-to-games" href="/#my-games">My games</a>
+                </section>
+                <section class="game-panel" id="game-panel" aria-label="Clocks and moves" hidden>
+                    <div id="black" class="player">
+                        <div class="player-info"><strong class="player-name"></strong><span class="player-rating"></span></div>
+                        <span class="player-clock" aria-label="Black clock"></span>
+                    </div>
+                    <div class="move-panel">
+                        <h2>Moves</h2>
+                        <div class="move-controls" id="move-controls" aria-label="Review moves" hidden>
+                            <button type="button" data-review="first" aria-label="Starting position">⏮</button>
+                            <button type="button" data-review="previous" aria-label="Previous move">◀</button>
+                            <button type="button" data-review="next" aria-label="Next move">▶</button>
+                            <button type="button" data-review="latest" aria-label="Latest position">⏭</button>
+                        </div>
+                        <ol class="moves" id="moves" aria-label="Move history"></ol>
+                    </div>
+                    <div id="white" class="player">
+                        <div class="player-info"><strong class="player-name"></strong><span class="player-rating"></span></div>
+                        <span class="player-clock" aria-label="White clock"></span>
+                    </div>
                 </section>
             </div>
         </section>

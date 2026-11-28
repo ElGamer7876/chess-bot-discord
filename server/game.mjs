@@ -18,12 +18,47 @@ class GameError extends Error {
     }
 }
 
-function newGame(minutes, increment) {
-    const ms = minutes * 60_000;
+const presets = {
+    bullet: { minutes: 1, increment: 0 },
+    '2+1': { minutes: 2, increment: 1 },
+    '3+0': { minutes: 3, increment: 0 },
+    blitz: { minutes: 3, increment: 2 },
+    '5+0': { minutes: 5, increment: 0 },
+    '5+3': { minutes: 5, increment: 3 },
+    '10+0': { minutes: 10, increment: 0 },
+    rapid: { minutes: 10, increment: 5 },
+    '15+10': { minutes: 15, increment: 10 },
+    '30+0': { minutes: 30, increment: 0 },
+    '30+20': { minutes: 30, increment: 20 },
+    daily: { days: 1 },
+};
+const categories = ['bullet', 'blitz', 'rapid', 'classical', 'daily'];
+
+function timeControl({ preset, minutes, increment, days }) {
+    if (preset !== undefined && !Object.hasOwn(presets, preset)) {
+        throw new GameError('Choose a valid time control.');
+    }
+    if (preset) ({ minutes, increment, days } = presets[preset]);
+    if (days !== undefined) {
+        if (!Number.isInteger(days) || days < 1 || days > 14) throw new GameError('Choose 1–14 days per move.');
+        return { category: 'daily', days };
+    }
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 180 ||
+        !Number.isInteger(increment) || increment < 0 || increment > 60) {
+        throw new GameError('Choose 1–180 minutes and an increment of 0–60 seconds.');
+    }
+    const estimate = minutes * 60 + 40 * increment;
+    const category = estimate < 180 ? 'bullet' : estimate < 480 ? 'blitz' : estimate < 1500 ? 'rapid' : 'classical';
+    return { category, minutes, increment };
+}
+
+function newGame(minutes, increment, control = timeControl({ minutes, increment }), rated = false) {
+    const ms = control.days ? control.days * 86_400_000 : control.minutes * 60_000;
     return {
         status: 'pending', history: [], whiteMs: ms, blackMs: ms,
-        incrementMs: increment * 1000, startedAt: null, result: null,
+        incrementMs: (control.increment || 0) * 1000, startedAt: null, result: null,
         reason: null, drawOffer: null,
+        control, rated,
     };
 }
 
@@ -133,7 +168,7 @@ function play(game, uid, operation, move, now) {
     if (!candidate || !chess.isLegal(candidate)) throw new GameError('That move is illegal in this position.');
     state.history.push(makeSanAndPlay(chess, normalizeMove(chess, candidate)));
     const repeated = recordPosition(chess, repetitions);
-    state[key] = left + state.incrementMs;
+    state[key] = state.control?.days ? state.control.days * 86_400_000 : left + state.incrementMs;
     state.startedAt = now;
     if (state.drawOffer !== uid) state.drawOffer = null;
     if (chess.isCheckmate()) finish(state, white ? '1-0' : '0-1', 'jaque mate');
@@ -148,15 +183,20 @@ function snapshot(game, now, current = position(game.state)) {
     const { chess } = current;
     const pgn = defaultGame();
     const headers = { White: game.white_name, Black: game.black_name, Result: state.result || '*' };
+    if (state.control) {
+        const { days, minutes, increment } = state.control;
+        headers.TimeControl = days ? '1/' + days * 86400 : minutes * 60 + '+' + increment;
+    }
     for (const [name, value] of Object.entries(headers)) {
         pgn.headers.set(name, value.replace(/[\r\n"\\]/g, ' '));
     }
     extend(pgn.moves, state.history.map(san => ({ san })));
     const activeClock = state.status === 'active' ? clockKey(chess) : null;
     return {
-        id: game.id, white: { uid: game.white_uid, name: game.white_name },
-        black: { uid: game.black_uid, name: game.black_name },
+        id: game.id, white: { uid: game.white_uid, name: game.white_name, elo: state.ratings?.white.before ?? game.white_elo },
+        black: { uid: game.black_uid, name: game.black_name, elo: state.ratings?.black.before ?? game.black_elo },
         status: state.status, result: state.result, reason: legacyReasons[state.reason] || state.reason, drawOffer: state.drawOffer,
+        control: state.control || null, rated: state.rated === true, ratings: state.ratings || null,
         claim: state.status === 'active' ? drawClaim(current) : null,
         history: state.history, fen: makeFen(chess.toSetup()), lastMove: current.lastMove,
         turn: chess.turn === 'white' ? 'w' : 'b', serverTime: now,
@@ -166,4 +206,4 @@ function snapshot(game, now, current = position(game.state)) {
     };
 }
 
-export { GameError, newGame, play, position, expire, snapshot };
+export { GameError, newGame, timeControl, categories, play, position, expire, snapshot };

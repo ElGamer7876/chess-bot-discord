@@ -15,6 +15,26 @@ CREATE TABLE IF NOT EXISTS games (
 CREATE INDEX IF NOT EXISTS games_white_idx ON games (white_uid, id DESC);
 CREATE INDEX IF NOT EXISTS games_black_idx ON games (black_uid, id DESC);
 
+CREATE TABLE IF NOT EXISTS player_ratings (
+    uid bigint NOT NULL REFERENCES players(uid),
+    category text NOT NULL CHECK (category IN ('bullet', 'blitz', 'rapid', 'classical', 'daily')),
+    elo integer NOT NULL DEFAULT 1500,
+    played integer NOT NULL DEFAULT 0,
+    PRIMARY KEY (uid, category)
+);
+
+CREATE TABLE IF NOT EXISTS friendships (
+    first_uid bigint NOT NULL REFERENCES players(uid),
+    second_uid bigint NOT NULL REFERENCES players(uid),
+    requested_by bigint NOT NULL,
+    accepted boolean NOT NULL DEFAULT false,
+    PRIMARY KEY (first_uid, second_uid),
+    CHECK (first_uid < second_uid),
+    CHECK (requested_by IN (first_uid, second_uid))
+);
+
+CREATE INDEX IF NOT EXISTS friendships_second_idx ON friendships (second_uid);
+
 CREATE TABLE IF NOT EXISTS game_requests (
     actor bigint NOT NULL REFERENCES players(uid),
     request_id text NOT NULL,

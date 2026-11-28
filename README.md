@@ -4,9 +4,9 @@ Play chess using Discord commands, the Discord Activity, or the web board. The w
 
 ## Chess libraries
 
-[chessops](https://github.com/niklasf/chessops) provides the rules and handles SAN, UCI, FEN, and PGN. The original project code is MIT-licensed. chessops is installed through npm and is licensed under GPL-3.0-or-later.
+[chessops](https://github.com/niklasf/chessops) provides the rules and handles SAN, UCI, FEN, and PGN. The original project code and chessops are distributed under the GNU General Public License v3 or later. See `LICENSE` and `LICENSE.chessops.txt`.
 
-The default board uses [Chessground](https://github.com/lichess-org/chessground) and the styles shipped with its npm package. The client that integrates Chessground is distributed under GPL-3.0-or-later. See the exact versions in `package-lock.json` and the GPL text in `LICENSE.chessops.txt`. The green theme keeps the original board. Manrope comes from the VotaLaJugada project and its license is in `public/assets/Manrope-OFL.txt`.
+The default board uses [Chessground](https://github.com/lichess-org/chessground). The green theme keeps the original board. The interface stylesheet adapts the lobby, game layout, clocks, header and colors from [Lila](https://github.com/lichess-org/lila/tree/d1b21d37a68ac425b376ebcf176e65170b3504d7/ui), copyright the Lila authors, under AGPL-3.0-or-later. Its license is in `public/assets/Lila-AGPL.txt`. Noto Sans by Google and Roboto by Christian Robertson are distributed under Apache-2.0. The corresponding source for this deployment is in this repository.
 
 ## Development
 
@@ -26,3 +26,7 @@ The default board uses [Chessground](https://github.com/lichess-org/chessground)
 Player UIDs and game numbers start at 1 and are shared by the bot, Activity, and website. PostgreSQL sequences may leave gaps after canceled transactions or concurrent requests.
 
 Use `/chess challenge` in Discord, or challenge a player by UID in the Activity or on the website. Pending challenges appear in **My games**. The opponent can accept on the board or with `/chess accept`. Existing links to games remain valid.
+
+Choose Bullet (1+0), Blitz (3+2), Rapid (10+5), Daily (one day for each move), or a custom live clock. Custom live clocks are classified using the [Lichess time-control thresholds](https://lichess.org/faq#time-controls). Rated games use Elo with an initial rating of 1500 and a K-factor of 32 in each time category. Casual games and games created before ratings were introduced do not affect Elo.
+
+Find players by display name or UID under **Friends** or with `/chess friends search`. The recipient accepts the request in either client. Friends can then start a challenge from the web board.

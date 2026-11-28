@@ -1,5 +1,3 @@
-import { Chessground, boardSettings, isPromotion } from '/generated/board.js';
-
 const byId = id => document.getElementById(id);
 const files = 'abcdefgh';
 const symbols = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
@@ -8,7 +6,13 @@ const startFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const gameId = /^\/(?:games|partidas)\/([1-9]\d*)\/?$/.exec(location.pathname)?.[1];
 const statusPage = /^\/status\/?$/.test(location.pathname);
 const embedded = window.parent !== window && new URLSearchParams(location.search).has('frame_id');
-const internalPath = path => path + (embedded ? location.search : '');
+const internalPath = path => {
+    const [pathname, fragment] = path.split('#');
+    return pathname + (embedded ? location.search : '') + (fragment ? '#' + fragment : '');
+};
+const titleCase = word => word[0].toUpperCase() + word.slice(1);
+const controlLabel = control => titleCase(control.category) + ' · ' +
+    (control.days ? control.days + (control.days === 1 ? ' day' : ' days') + ' per move' : control.minutes + '+' + control.increment);
 let auth = null;
 let profile = null;
 let game = null;
@@ -18,6 +22,9 @@ let boardKey = '';
 let sending = false;
 let pgnUrl = null;
 let lichessBoard;
+let boardLibrary;
+let reviewPly = null;
+let renderedHistory = 0;
 
 async function api(path, body) {
     const headers = {};
@@ -83,7 +90,8 @@ function selectSquare(square, piece, ownColor) {
 
 function moveOnBoard(from, to) {
     if (!canMove() || sending) return;
-    if (isPromotion(game.fen, from, to)) {
+    const piece = entries(game.fen).find(entry => entry.square === from)?.piece;
+    if ((to[1] === '1' || to[1] === '8') && piece?.toLowerCase() === 'p') {
         lichessBoard?.set({ fen: game.fen });
         byId('promotion-control').hidden = false;
         const picker = byId('promotion');
@@ -96,30 +104,50 @@ function moveOnBoard(from, to) {
     }
 }
 
-function renderLichessBoard() {
+function renderLichessBoard(position) {
+    if (!boardLibrary) return;
     const config = {
-        fen: game.fen,
-        lastMove: game.lastMove || [],
+        fen: position.fen,
+        lastMove: position.lastMove || [],
         orientation: profile?.uid === game.black.uid ? 'black' : 'white',
-        ...boardSettings(game.fen, canMove() && !sending),
+        ...boardLibrary.boardSettings(position.fen, canMove() && !sending),
         premovable: { enabled: false },
         drawable: { enabled: false },
     };
     if (lichessBoard) lichessBoard.set(config);
     else {
         config.movable.events = { after: moveOnBoard };
-        lichessBoard = Chessground(byId('lichess-board'), config);
+        lichessBoard = boardLibrary.Chessground(byId('lichess-board'), config);
+    }
+}
+
+async function loadChessground() {
+    const root = document.documentElement;
+    root.dataset.boardFallback = '';
+    try {
+        boardLibrary = await import('/generated/board.js');
+        delete root.dataset.boardFallback;
+        if (!gameId) boardLibrary.Chessground(byId('preview-lichess'), { fen: startFen, viewOnly: true, drawable: { enabled: false } });
+        if (game) showGame(game);
+    } catch {
+        boardLibrary = null;
+        root.dataset.boardFallback = '';
     }
 }
 
 function canMove() {
-    if (!game || !profile || game.status !== 'active') return false;
+    if (!game || !profile || game.status !== 'active' || reviewPly !== null) return false;
     const turn = game.turn === 'w' ? game.white : game.black;
     return profile.uid === turn.uid;
 }
 
-function clock(ms) {
+function clock(ms, daily) {
     const seconds = Math.ceil(Math.max(0, ms) / 1000);
+    if (daily && seconds >= 3600) {
+        const days = Math.floor(seconds / 86400);
+        const hours = Math.floor(seconds % 86400 / 3600);
+        return days ? days + 'd ' + hours + 'h' : hours + 'h ' + Math.floor(seconds % 3600 / 60) + 'm';
+    }
     return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
 }
 
@@ -128,35 +156,74 @@ function updateClocks() {
     for (const [side, letter] of [['white', 'w'], ['black', 'b']]) {
         const running = game.status === 'active' && game.turn === letter;
         const left = game[side + 'Ms'] - (running ? performance.now() - fetchedAt : 0);
-        const text = game[side].name + ' · ' + clock(left);
-        if (byId(side).textContent !== text) byId(side).textContent = text;
+        const player = byId(side);
+        const display = player.querySelector('.player-clock');
+        const text = clock(left, game.control?.days);
+        if (display.textContent !== text) display.textContent = text;
+        player.dataset.turn = running;
     }
 }
 
 function showGame(data) {
-    const nextKey = [data.fen, profile?.uid, data.status, sending].join('|');
+    const nextKey = [data.fen, profile?.uid, data.status, sending, reviewPly, !!boardLibrary].join('|');
     if (game !== data) fetchedAt = performance.now();
     game = data;
+    byId('game-loading').hidden = true;
+    byId('game-board-view').hidden = byId('game-panel').hidden = false;
     if (boardKey !== nextKey) {
         selection = null;
-        board(byId('board'), data.fen, true);
-        renderLichessBoard();
+        try {
+            const position = reviewPly === null ? data : boardLibrary.reviewPosition(data.history, reviewPly);
+            board(byId('board'), position.fen, true);
+            renderLichessBoard(position);
+        } catch {
+            boardLibrary = null;
+            reviewPly = null;
+            document.documentElement.dataset.boardFallback = '';
+            board(byId('board'), data.fen, true);
+        }
         boardKey = nextKey;
         byId('promotion-control').hidden = true;
-        const rows = data.history.filter((_, index) => index % 2 === 0).map((san, index) => {
+    }
+    if (renderedHistory !== data.history.length) {
+        const rows = data.history.filter((_, index) => index % 2 === 0).map((_, index) => {
             const line = document.createElement('li');
-            line.textContent = [san, data.history[index * 2 + 1]].filter(Boolean).join('   ');
+            for (const ply of [index * 2 + 1, index * 2 + 2]) {
+                const san = data.history[ply - 1];
+                if (!san) break;
+                const move = document.createElement('button');
+                move.type = 'button';
+                move.dataset.ply = ply;
+                move.textContent = san;
+                move.setAttribute('aria-label', 'Move ' + (index + 1) + (ply % 2 ? ', White: ' : ', Black: ') + san);
+                move.addEventListener('click', () => review(ply));
+                line.append(move);
+            }
             return line;
         });
         byId('moves').replaceChildren(...rows);
-        byId('moves').scrollTop = byId('moves').scrollHeight;
+        renderedHistory = data.history.length;
+        if (reviewPly === null) byId('moves').scrollTop = byId('moves').scrollHeight;
     }
+    updateReviewControls();
     byId('game-title').textContent = 'Game #' + data.id;
+    byId('game-panel').dataset.orientation = profile?.uid === data.black.uid ? 'black' : 'white';
+    const control = byId('game-control');
+    control.hidden = !data.control;
+    if (data.control) control.textContent = controlLabel(data.control) + ' · ' + (data.rated ? 'Rated' : 'Casual');
+    for (const side of ['white', 'black']) {
+        byId(side).querySelector('.player-name').textContent = data[side].name;
+        const rating = data.ratings?.[side];
+        const delta = rating ? rating.after - rating.before : 0;
+        byId(side).querySelector('.player-rating').textContent = !data.control || data[side].elo === undefined ?
+            '' : rating ? rating.before + ' → ' + rating.after + ' (' + (delta >= 0 ? '+' : '') + delta + ')' : data[side].elo;
+    }
     const rivalOffer = data.drawOffer && profile && data.drawOffer !== profile.uid;
     const active = data.status === 'active';
     const pending = data.status === 'pending';
     const participant = profile && [data.white.uid, data.black.uid].includes(profile.uid);
-    const message = data.result ? data.result + ' · ' + data.reason :
+    const displayPly = reviewPly === 0 ? 'Starting position' : 'Reviewing move ' + Math.ceil(reviewPly / 2);
+    const message = reviewPly !== null ? displayPly : data.result ? data.result + ' · ' + data.reason :
         pending ? 'Challenge pending.' : active ?
             (canMove() ? 'Your turn.' : 'To move: ' + (data.turn === 'w' ? data.white.name : data.black.name) + '.') : 'Challenge canceled.';
     if (byId('game-state').textContent !== message) byId('game-state').textContent = message;
@@ -181,13 +248,36 @@ function showGame(data) {
     updateClocks();
 }
 
-async function getGame() {
+function updateReviewControls() {
+    const max = game.history.length;
+    const current = reviewPly ?? max;
+    byId('move-controls').hidden = !boardLibrary || !max;
+    for (const button of byId('moves').querySelectorAll('[data-ply]')) {
+        button.disabled = !boardLibrary;
+        button.setAttribute('aria-current', String(Number(button.dataset.ply) === current));
+    }
+    for (const button of byId('move-controls').querySelectorAll('[data-review]')) {
+        button.disabled = ['first', 'previous'].includes(button.dataset.review) ? current === 0 : current === max;
+    }
+}
+
+function review(ply) {
+    if (!game || !boardLibrary || sending) return;
+    reviewPly = ply === game.history.length ? null : ply;
+    showGame(game);
+    byId('moves').querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
+}
+
+async function getGame(showErrors = true) {
     if (sending) return;
     try {
         const data = await api('/api/games/' + gameId);
-        if (!sending && (!game || game.serverTime <= data.serverTime)) showGame(data);
+        if (!sending && (!game || game.serverTime <= data.serverTime)) {
+            if (!game) byId('game-error').textContent = '';
+            showGame(data);
+        }
     } catch (error) {
-        if (!game) byId('game-error').textContent = error.message;
+        if (!game && showErrors) byId('game-loading').textContent = error.message;
     }
 }
 
@@ -262,19 +352,36 @@ async function activityProfile() {
     return session.profile;
 }
 
+function choosePace(value) {
+    byId('challenge-pace').value = value;
+    const custom = value === 'custom';
+    byId('custom-clock').hidden = !custom;
+    byId('challenge-minutes').disabled = byId('challenge-increment').disabled = !custom;
+    for (const button of byId('home').querySelectorAll('[data-pace]')) {
+        button.setAttribute('aria-pressed', String(button.dataset.pace === value));
+    }
+}
+
 function allowChallenges() {
     byId('challenge-panel').hidden = false;
+    byId('sign-in-panel').hidden = true;
+    byId('challenge-pace').addEventListener('change', event => choosePace(event.target.value));
+    choosePace(byId('challenge-pace').value);
     byId('challenge').addEventListener('submit', async event => {
         event.preventDefault();
         const button = event.currentTarget.querySelector('button');
         button.disabled = true;
         byId('challenge-error').textContent = '';
+        const pace = byId('challenge-pace').value;
         const request = {
             rivalUid: byId('rival-uid').value,
-            minutes: byId('challenge-minutes').valueAsNumber,
-            increment: byId('challenge-increment').valueAsNumber,
+            rated: byId('challenge-rated').value === 'rated',
             requestId: crypto.randomUUID(),
         };
+        if (pace === 'custom') Object.assign(request, {
+            minutes: byId('challenge-minutes').valueAsNumber, increment: byId('challenge-increment').valueAsNumber,
+        });
+        else request.preset = pace;
         try {
             let created;
             try {
@@ -291,27 +398,177 @@ function allowChallenges() {
     });
 }
 
+let friendsSignature;
+let friendsSearch = '';
+let socialBusy = false;
+
+function peopleList(container, people, emptyText) {
+    const rows = people.map(person => {
+        const row = document.createElement('li');
+        const identity = document.createElement('div');
+        identity.className = 'person-identity';
+        const name = document.createElement('strong');
+        const info = document.createElement('small');
+        const statuses = { friend: 'Friend', outgoing: 'Request sent', incoming: 'Incoming request' };
+        name.textContent = person.name;
+        info.textContent = 'UID ' + person.uid + (person.relationship ? ' · ' + statuses[person.relationship] : '');
+        identity.append(name, info);
+        const actions = document.createElement('div');
+        actions.className = 'person-actions';
+        const choices = {
+            friend: [['Challenge', 'challenge'], ['Remove', 'remove']],
+            incoming: [['Accept', 'accept'], ['Decline', 'remove']],
+            outgoing: [['Cancel request', 'remove']],
+        };
+        for (const [label, operation] of choices[person.relationship] || [['Add friend', 'request']]) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = label;
+            button.setAttribute('aria-label', label + ' · ' + person.name);
+            button.addEventListener('click', () => {
+                if (operation === 'challenge') {
+                    byId('rival-uid').value = person.uid;
+                    byId('challenge-pace').focus();
+                    return;
+                }
+                editFriendship(person.uid, operation, button);
+            });
+            actions.append(button);
+        }
+        row.append(identity, actions);
+        return row;
+    });
+    const empty = document.createElement('li');
+    empty.textContent = emptyText;
+    container.replaceChildren(...(rows.length ? rows : [empty]));
+}
+
+async function updateFriends() {
+    const results = await api('/api/friends');
+    const signature = JSON.stringify(results);
+    if (signature === friendsSignature) return;
+    friendsSignature = signature;
+    peopleList(byId('friends'), results, 'You have no friends or pending requests.');
+}
+
+async function searchFriends(query) {
+    const results = await api('/api/players?q=' + encodeURIComponent(query));
+    friendsSearch = query;
+    byId('search-results').hidden = false;
+    peopleList(byId('found-players'), results, 'No players match that name or UID.');
+}
+
+async function editFriendship(uid, operation, button) {
+    if (socialBusy) return;
+    socialBusy = true;
+    button.disabled = true;
+    byId('friends-error').textContent = '';
+    try {
+        await api('/api/friends/' + uid, { operation });
+        await updateFriends();
+        if (friendsSearch) await searchFriends(friendsSearch);
+    } catch (error) {
+        byId('friends-error').textContent = error.message;
+    } finally {
+        socialBusy = false;
+        button.disabled = false;
+    }
+}
+
+async function updateRatings() {
+    try {
+        const ratings = await api('/api/me/ratings');
+        byId('ratings').replaceChildren(...ratings.map(rating => {
+            const row = document.createElement('div');
+            const category = document.createElement('dt');
+            const value = document.createElement('dd');
+            category.textContent = titleCase(rating.category);
+            value.textContent = rating.elo;
+            value.title = rating.played + ' rated games';
+            row.append(category, value);
+            return row;
+        }));
+    } catch (error) {
+        byId('ratings-error').textContent = error.message;
+    }
+}
+
+function enableSocial() {
+    byId('friends-link').hidden = byId('friends-panel').hidden = byId('ratings-panel').hidden = false;
+    const showFriends = () => updateFriends().catch(error => { byId('friends-error').textContent = error.message; });
+    showFriends();
+    updateRatings();
+    setInterval(() => { if (!socialBusy && !document.hidden) showFriends(); }, 10000);
+    byId('player-search').addEventListener('submit', async event => {
+        event.preventDefault();
+        if (socialBusy) return;
+        socialBusy = true;
+        const button = event.currentTarget.querySelector('button');
+        button.disabled = true;
+        byId('friends-error').textContent = '';
+        try {
+            await searchFriends(byId('player-query').value.trim());
+        } catch (error) {
+            byId('friends-error').textContent = error.message;
+        } finally {
+            socialBusy = false;
+            button.disabled = false;
+        }
+    });
+}
+
 let recentSignature;
+function displayRecent(container, games, emptyText) {
+    const items = games.map(item => {
+        const li = document.createElement('li');
+        const link = document.createElement('a');
+        link.href = internalPath('/games/' + item.id);
+        link.textContent = '#' + item.id + ' · ' + item.white + ' vs. ' + item.black;
+        li.append(link, item.result ? ' · ' + item.result : item.status === 'pending' ? ' · Challenge pending' : '');
+        if (item.control) {
+            const control = document.createElement('small');
+            control.textContent = controlLabel(item.control) + ' · ' + (item.rated ? 'Rated' : 'Casual');
+            li.append(control);
+        }
+        return li;
+    });
+    const empty = document.createElement('li');
+    empty.textContent = emptyText;
+    container.replaceChildren(...(items.length ? items : [empty]));
+}
+
 async function updateRecent() {
     try {
         const games = await api('/api/games');
         const signature = JSON.stringify(games);
         if (signature === recentSignature) return;
         recentSignature = signature;
-        const items = games.map(item => {
-            const li = document.createElement('li');
-            const link = document.createElement('a');
-            link.href = internalPath('/games/' + item.id);
-            link.textContent = '#' + item.id + ' · ' + item.white + ' vs. ' + item.black;
-            li.append(link, item.result ? ' · ' + item.result : item.status === 'pending' ? ' · Challenge pending' : '');
-            return li;
-        });
-        const empty = document.createElement('li');
-        empty.textContent = 'You have no games yet.';
-        byId('recent').replaceChildren(...(items.length ? items : [empty]));
+        displayRecent(byId('recent'), games, 'You have no games yet.');
+        displayRecent(byId('daily-recent'), games.filter(item => item.control?.days), 'You have no Daily games yet.');
     } catch {
         if (recentSignature === undefined) byId('recent').firstElementChild.textContent = 'Could not load your games.';
     }
+}
+
+function lobbyViews() {
+    const buttons = document.querySelectorAll('[data-lobby-view]');
+    const show = selected => {
+        for (const button of buttons) {
+            const active = selected === button.dataset.lobbyView;
+            button.setAttribute('aria-pressed', String(active));
+            byId(button.dataset.lobbyView).hidden = !active;
+        }
+    };
+    for (const button of buttons) button.addEventListener('click', () => show(button.dataset.lobbyView));
+    const followGamesLink = () => {
+        if (location.hash === '#my-games') {
+            show('my-games');
+            byId('my-games').scrollIntoView({ block: 'nearest' });
+        }
+    };
+    window.addEventListener('hashchange', followGamesLink);
+    byId('games-link').addEventListener('click', () => { show('my-games'); });
+    followGamesLink();
 }
 
 async function initialize() {
@@ -325,8 +582,17 @@ async function initialize() {
     }
     if (!gameId) {
         board(byId('preview-board'), startFen, false);
-        Chessground(byId('preview-lichess'), { fen: startFen, viewOnly: true, drawable: { enabled: false } });
+        lobbyViews();
+        for (const button of byId('home').querySelectorAll('[data-pace]')) {
+            button.addEventListener('click', () => {
+                choosePace(button.dataset.pace);
+                if (profile) byId(button.dataset.pace === 'custom' ? 'challenge-minutes' : 'rival-uid').focus();
+                else if (!embedded) byId('login').focus();
+            });
+        }
     }
+    void loadChessground();
+    if (gameId) void getGame(!embedded);
     byId('lookup').addEventListener('submit', event => {
         event.preventDefault();
         location.assign(internalPath('/games/' + byId('game-id').value));
@@ -338,6 +604,7 @@ async function initialize() {
     }
     try {
         profile = embedded ? await activityProfile() : await api('/api/me');
+        byId('friends-link').hidden = false;
         byId('login').hidden = byId('top-login').hidden = byId('activity-login').hidden = true;
         byId('profile').textContent = profile.name + ' · UID ' + profile.uid;
         byId('profile').hidden = false;
@@ -350,11 +617,19 @@ async function initialize() {
     if (!gameId) {
         if (!profile) return;
         allowChallenges();
+        enableSocial();
         updateRecent();
         setInterval(updateRecent, 5000);
         return;
     }
     document.querySelectorAll('[data-action]').forEach(button => button.addEventListener('click', () => act(button.dataset.action)));
+    for (const button of document.querySelectorAll('[data-review]')) button.addEventListener('click', () => {
+        if (!game) return;
+        const max = game.history.length;
+        const current = reviewPly ?? max;
+        const targets = { first: 0, previous: Math.max(0, current - 1), next: Math.min(max, current + 1), latest: max };
+        review(targets[button.dataset.review]);
+    });
     byId('move-form').addEventListener('submit', event => {
         event.preventDefault();
         act('move', byId('move').value);
