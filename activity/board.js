@@ -38,3 +38,4 @@ export function reviewPosition(history, ply) {
 }
 
 export { Chessground };
+export { importPosition, MAX_POSITION_FILE } from './import-position.mjs';

@@ -7,9 +7,9 @@
     <title>Chess on Discord</title>
     <link rel="icon" type="image/png" href="/assets/chess-icon.png">
     <script src="/theme.js?v=3"></script>
-    <link rel="stylesheet" href="/styles.css?v=8">
+    <link rel="stylesheet" href="/styles.css?v=9">
     <link rel="stylesheet" href="/generated/board.css">
-    <script type="module" src="/app.js?v=10"></script>
+    <script type="module" src="/app.js?v=11"></script>
 </head>
 <body>
     <header class="top" id="top">
@@ -19,6 +19,7 @@
                 <a href="/#my-games" id="games-link">My games</a>
                 <a href="/#friends-panel" id="friends-link" hidden>Friends</a>
                 <a href="/puzzles">Puzzles</a>
+                <a href="/review">Review</a>
                 <a href="/tv">TV</a>
                 <a href="/leaderboard">Leaderboard</a>
                 <a href="/status">Status</a>
@@ -326,6 +327,39 @@
                     <select id="puzzle-promotion"><option value="q">Queen</option><option value="r">Rook</option><option value="b">Bishop</option><option value="n">Knight</option></select>
                     <button type="submit">Play move</button>
                 </form>
+            </section>
+        </section>
+        <section id="position-review" class="position-review" aria-labelledby="review-heading" hidden>
+            <section class="panel">
+                <h1 id="review-heading">Review a position</h1>
+                <form id="import-position">
+                    <label for="import-format">Format</label>
+                    <select id="import-format"><option value="pgn">PGN game</option><option value="fen">FEN position</option></select>
+                    <label for="import-source">PGN or FEN text</label>
+                    <textarea id="import-source" rows="6" maxlength="131072" required spellcheck="false"></textarea>
+                    <button type="submit" id="import-submit" disabled>Load board</button>
+                    <label for="import-file">Or open a .pgn or .fen file</label>
+                    <input id="import-file" type="file" accept=".pgn,.fen" disabled>
+                </form>
+                <p id="import-feedback" role="status">Files are processed in this browser.</p>
+            </section>
+            <div id="imported-board-view" class="board-pair" role="group" aria-label="Imported chessboard" hidden>
+                <div id="imported-board" class="lichess-board"></div>
+                <div id="imported-fallback" class="board board-green"></div>
+            </div>
+            <section class="panel" id="import-position-panel" aria-labelledby="import-description" hidden>
+                <h2 id="import-description" aria-live="polite"></h2>
+                <div class="move-controls" aria-label="Review imported moves">
+                    <button type="button" id="import-first" aria-label="First position">⏮</button>
+                    <button type="button" id="import-previous" aria-label="Previous position">◀</button>
+                    <button type="button" id="import-next" aria-label="Next position">▶</button>
+                    <button type="button" id="import-last" aria-label="Last position">⏭</button>
+                </div>
+                <ol id="import-history" aria-label="Current move line"></ol>
+                <div id="import-continuations" hidden>
+                    <h3>Continuations</h3>
+                    <div id="import-branches"></div>
+                </div>
             </section>
         </section>
         <section id="tv" class="tv-layout" hidden>

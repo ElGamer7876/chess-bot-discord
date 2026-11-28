@@ -1,10 +1,34 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { newGame, timeControl, play, position, expire, snapshot } = require('../server/game.mjs');
+const { importPosition, MAX_POSITION_FILE } = require('../activity/import-position.mjs');
 
 function match() {
     return { id: '1', white_uid: '1', white_name: 'Ana', black_uid: '2', black_name: 'Luis', state: newGame(5, 2) };
 }
+
+test('local PGN review reconstructs the main line and alternate moves independently', () => {
+    const { root, players, result } = importPosition('[White "Ana"]\n[Black "Luis"]\n\n1. e4 (1. d4 d5) e5 2. Nf3 1-0', 'pgn');
+    assert.deepEqual(players, ['Ana', 'Luis']);
+    assert.equal(result, '1-0');
+    assert.equal(root.turn, 'white');
+    const [e4, d4] = root.children;
+    assert.deepEqual([e4.san, d4.san], ['e4', 'd4']);
+    assert.deepEqual(e4.lastMove, ['e2', 'e4']);
+    assert.equal(e4.children[0].children[0].san, 'Nf3');
+    assert.equal(d4.children[0].san, 'd5');
+    assert.notEqual(d4.children[0].fen, e4.children[0].fen);
+});
+
+test('local review respects a PGN starting FEN and rejects illegal input', () => {
+    const { root } = importPosition('[SetUp "1"]\n[FEN "r3k2r/ppp2ppp/2n5/8/8/8/PPP2PPP/R3K2R b KQkq - 0 11"]\n\n11... O-O', 'pgn');
+    assert.equal(root.turn, 'black');
+    assert.equal(root.moveNumber, 11);
+    assert.deepEqual(root.children[0].lastMove, ['e8', 'g8']);
+    assert.throws(() => importPosition('1. e5 *', 'pgn'), /Illegal move e5/);
+    assert.throws(() => importPosition('8/8/8/8/8/8/8/8 w - - 0 1', 'fen'), /legal chess position/);
+    assert.throws(() => importPosition('x'.repeat(MAX_POSITION_FILE + 1), 'pgn'), /128 KB/);
+});
 
 test('presets and custom clocks use the same time categories', () => {
     for (const preset of ['bullet', 'blitz', 'rapid', 'daily']) {

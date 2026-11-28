@@ -10,6 +10,7 @@ const settingsPath = /^\/settings\/?$/;
 const puzzlePath = /^\/puzzles\/?$/;
 const tvPath = /^\/tv\/?$/;
 const leaderboardPath = /^\/leaderboard\/?$/;
+const positionReviewPath = /^\/review\/?$/;
 const activityParams = new URLSearchParams(location.search);
 const embedded = window.parent !== window && activityParams.has('frame_id');
 const activitySessionKey = 'chess-activity:' + (activityParams.get('instance_id') || activityParams.get('frame_id'));
@@ -42,6 +43,7 @@ let authFinished = false;
 let sounds;
 let playModes;
 let tv;
+let positionReview;
 let premove;
 let noticeBusy = false;
 let challengeConfigured = false;
@@ -199,7 +201,7 @@ async function loadChessground() {
     const root = document.documentElement;
     root.dataset.boardFallback = '';
     try {
-        boardLibrary = await import('/generated/board.js');
+        boardLibrary = await import('/generated/board.js?v=2');
         delete root.dataset.boardFallback;
         boardLibrary.Chessground(byId('preview-lichess'), { fen: startFen, viewOnly: true, drawable: { enabled: false } });
         if (game) showGame(game);
@@ -919,12 +921,13 @@ function applyRoute() {
     const puzzlePage = puzzlePath.test(location.pathname);
     const tvPage = tvPath.test(location.pathname);
     const leaderboardPage = leaderboardPath.test(location.pathname);
+    const reviewPage = positionReviewPath.test(location.pathname);
     if (nextGame !== gameId) {
         routeVersion++;
         gameId = nextGame;
         resetGameView();
     }
-    byId('home').hidden = !!(statusPage || gameId || viewPlayer || settingsPage || puzzlePage || tvPage || leaderboardPage);
+    byId('home').hidden = !!(statusPage || gameId || viewPlayer || settingsPage || puzzlePage || tvPage || leaderboardPage || reviewPage);
     byId('status').hidden = !statusPage;
     byId('game').hidden = !gameId;
     byId('player-profile').hidden = !viewPlayer;
@@ -932,6 +935,7 @@ function applyRoute() {
     byId('puzzles').hidden = !puzzlePage;
     byId('tv').hidden = !tvPage;
     byId('leaderboard').hidden = !leaderboardPage;
+    byId('position-review').hidden = !reviewPage;
     tv?.setActive(tvPage);
     playModes?.onRoute({ lobby: !byId('home').hidden, gameId, puzzles: puzzlePage });
     if (!embedded) byId('top-login').href = '/auth/login?next=' + encodeURIComponent(location.pathname);
@@ -948,6 +952,8 @@ function applyRoute() {
         sounds?.activatePanel();
     } else if (leaderboardPage) {
         showLeaderboard();
+    } else if (reviewPage) {
+        if (positionReview) requestAnimationFrame(() => positionReview.redraw());
     } else if (puzzlePage || tvPage) {
         return;
     } else {
@@ -1013,7 +1019,8 @@ async function initialize() {
             const url = new URL(link.href);
             if (url.origin !== location.origin || !(url.pathname === '/' || statusPath.test(url.pathname) ||
                 gamePath.test(url.pathname) || playerPath.test(url.pathname) || settingsPath.test(url.pathname) ||
-                puzzlePath.test(url.pathname) || tvPath.test(url.pathname) || leaderboardPath.test(url.pathname))) return;
+                puzzlePath.test(url.pathname) || tvPath.test(url.pathname) || leaderboardPath.test(url.pathname) ||
+                positionReviewPath.test(url.pathname))) return;
             event.preventDefault();
             navigate(url.pathname + url.hash);
         });
@@ -1035,6 +1042,9 @@ async function initialize() {
         act('move', byId('move').value);
     });
     void loadChessground();
+    import('/position-review.js?v=1').then(({ createPositionReview }) => {
+        positionReview = createPositionReview({ boardLibrary: () => boardLibrary, renderSquares: board });
+    }).catch(() => { byId('import-feedback').textContent = 'Review could not load. Reload and try again.'; });
     import('/tv.js?v=1').then(({ createTv }) => {
         tv = createTv({ api, clock, boardLibrary: () => boardLibrary, renderSquares: board, internalPath, controlLabel });
         tv.setActive(tvPath.test(location.pathname));

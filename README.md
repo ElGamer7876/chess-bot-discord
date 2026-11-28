@@ -50,3 +50,5 @@ Fair play reports can be filed by participants in human games. The service keeps
 **Chess TV** lists live human games between players with public profiles by time category. Anyone can follow the board, clocks, and move history. Spectators do not see the players’ chat.
 
 The public **Leaderboard** shows up to 50 players by Elo for each time category. Players appear after completing a rated game if their profile is public. Integrations can read it without signing in at `GET /api/leaderboard?mode=blitz`.
+
+**Review** opens a FEN position or a PGN game, including its variations. Paste the text or choose a local file of up to 128 KB. The browser processes imports without uploading them.
