@@ -3,8 +3,8 @@ const files = 'abcdefgh';
 const symbols = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 const pieces = { k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' };
 const startFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
-const gameId = /^\/(?:games|partidas)\/([1-9]\d*)\/?$/.exec(location.pathname)?.[1];
-const statusPage = /^\/status\/?$/.test(location.pathname);
+const gamePath = /^\/(?:games|partidas)\/([1-9]\d*)\/?$/;
+const statusPath = /^\/status\/?$/;
 const activityParams = new URLSearchParams(location.search);
 const embedded = window.parent !== window && activityParams.has('frame_id');
 const activitySessionKey = 'chess-activity:' + (activityParams.get('instance_id') || activityParams.get('frame_id'));
@@ -27,6 +27,10 @@ let lichessBoard;
 let boardLibrary;
 let reviewPly = null;
 let renderedHistory = 0;
+let gameId;
+let routeVersion = 0;
+let routeTimers = [];
+let showLobbyFragment;
 
 async function api(path, body) {
     const headers = {};
@@ -129,7 +133,7 @@ async function loadChessground() {
     try {
         boardLibrary = await import('/generated/board.js');
         delete root.dataset.boardFallback;
-        if (!gameId) boardLibrary.Chessground(byId('preview-lichess'), { fen: startFen, viewOnly: true, drawable: { enabled: false } });
+        boardLibrary.Chessground(byId('preview-lichess'), { fen: startFen, viewOnly: true, drawable: { enabled: false } });
         if (game) showGame(game);
     } catch {
         boardLibrary = null;
@@ -271,20 +275,23 @@ function review(ply) {
 }
 
 async function getGame(showErrors = true) {
-    if (sending) return;
+    if (sending || !gameId) return;
+    const version = routeVersion;
     try {
         const data = await api('/api/games/' + gameId);
-        if (!sending && (!game || game.serverTime <= data.serverTime)) {
+        if (version === routeVersion && !sending && (!game || game.serverTime <= data.serverTime)) {
             if (!game) byId('game-error').textContent = '';
             showGame(data);
         }
     } catch (error) {
-        if (!game && showErrors) byId('game-loading').textContent = error.message;
+        if (version === routeVersion && !game && showErrors) byId('game-loading').textContent = error.message;
     }
 }
 
 async function act(operation, move) {
-    if (sending) return;
+    if (sending || !game) return;
+    const version = routeVersion;
+    const path = '/api/games/' + gameId;
     sending = true;
     showGame(game);
     byId('game-error').textContent = '';
@@ -292,18 +299,21 @@ async function act(operation, move) {
     try {
         let data;
         try {
-            data = await api('/api/games/' + gameId, body);
+            data = await api(path, body);
         } catch (error) {
             if (!['TimeoutError', 'TypeError'].includes(error.name)) throw error;
-            data = await api('/api/games/' + gameId, body);
+            data = await api(path, body);
         }
+        if (version !== routeVersion) return;
         byId('move').value = '';
         showGame(data);
     } catch (error) {
-        byId('game-error').textContent = error.message;
+        if (version === routeVersion) byId('game-error').textContent = error.message;
     } finally {
-        sending = false;
-        showGame(game);
+        if (version === routeVersion) {
+            sending = false;
+            showGame(game);
+        }
     }
 }
 
@@ -405,9 +415,10 @@ function allowChallenges() {
                 if (!['TimeoutError', 'TypeError'].includes(error.name)) throw error;
                 created = await api('/api/games', request);
             }
-            location.assign(internalPath('/games/' + created.id));
+            navigate('/games/' + created.id);
         } catch (error) {
             byId('challenge-error').textContent = error.message;
+        } finally {
             button.disabled = false;
         }
     });
@@ -513,7 +524,7 @@ function enableSocial() {
     const showFriends = () => updateFriends().catch(error => { byId('friends-error').textContent = error.message; });
     showFriends();
     updateRatings();
-    setInterval(() => { if (!socialBusy && !document.hidden) showFriends(); }, 10000);
+    setInterval(() => { if (!socialBusy && !document.hidden && !byId('home').hidden) showFriends(); }, 10000);
     byId('player-search').addEventListener('submit', async event => {
         event.preventDefault();
         if (socialBusy) return;
@@ -575,68 +586,101 @@ function lobbyViews() {
         }
     };
     for (const button of buttons) button.addEventListener('click', () => show(button.dataset.lobbyView));
-    const followGamesLink = () => {
+    showLobbyFragment = () => {
         if (location.hash === '#my-games') {
             show('my-games');
             byId('my-games').scrollIntoView({ block: 'nearest' });
         }
     };
-    window.addEventListener('hashchange', followGamesLink);
+    window.addEventListener('hashchange', showLobbyFragment);
     byId('games-link').addEventListener('click', () => { show('my-games'); });
-    followGamesLink();
 }
 
-async function initialize() {
+function resetGameView() {
+    if (pgnUrl) URL.revokeObjectURL(pgnUrl);
+    lichessBoard?.destroy();
+    lichessBoard = undefined;
+    game = selection = reviewPly = pgnUrl = null;
+    sending = false;
+    boardKey = '';
+    renderedHistory = 0;
+    byId('moves').replaceChildren();
+    byId('game-title').textContent = 'Game #' + gameId;
+    byId('game-loading').textContent = 'Loading the position…';
+    byId('game-loading').hidden = false;
+    byId('game-board-view').hidden = byId('game-panel').hidden = true;
+    byId('game-control').hidden = byId('move-form').hidden = byId('promotion-control').hidden = byId('download').hidden = true;
+    byId('game-state').textContent = byId('game-error').textContent = '';
+    for (const button of document.querySelectorAll('[data-action]')) button.hidden = true;
+}
+
+function applyRoute() {
+    for (const timer of routeTimers) clearInterval(timer);
+    routeTimers = [];
+    const statusPage = statusPath.test(location.pathname);
+    const nextGame = gamePath.exec(location.pathname)?.[1];
+    if (nextGame !== gameId) {
+        routeVersion++;
+        gameId = nextGame;
+        resetGameView();
+    }
     byId('home').hidden = !!(statusPage || gameId);
     byId('status').hidden = !statusPage;
     byId('game').hidden = !gameId;
     if (statusPage) {
         updateStatus();
-        setInterval(updateStatus, 5000);
-        return;
-    }
-    if (!gameId) {
-        board(byId('preview-board'), startFen, false);
-        lobbyViews();
-        for (const button of byId('home').querySelectorAll('[data-pace]')) {
-            button.addEventListener('click', () => {
-                choosePace(button.dataset.pace);
-                if (profile) byId(button.dataset.pace === 'custom' ? 'challenge-minutes' : 'rival-uid').focus();
-                else if (!embedded) byId('login').focus();
-            });
+        routeTimers.push(setInterval(updateStatus, 5000));
+    } else if (gameId) {
+        if (!embedded) byId('top-login').href = '/auth/login?next=' + encodeURIComponent(location.pathname);
+        getGame(!embedded || !!profile);
+        routeTimers.push(setInterval(() => getGame(!embedded || !!profile), 1500), setInterval(updateClocks, 250));
+    } else {
+        showLobbyFragment();
+        if (location.hash === '#friends-panel' && profile) byId('friends-panel').scrollIntoView();
+        if (profile) {
+            updateRecent();
+            routeTimers.push(setInterval(updateRecent, 5000));
         }
     }
-    void loadChessground();
-    if (gameId) void getGame(!embedded);
+}
+
+function navigate(path) {
+    if (!embedded) return location.assign(path);
+    const target = internalPath(path);
+    if (location.pathname + location.search + location.hash !== target) {
+        history.pushState(null, '', target);
+        window.scrollTo(0, 0);
+        applyRoute();
+    }
+}
+
+async function initialize() {
+    document.documentElement.dataset.boardFallback = '';
+    board(byId('preview-board'), startFen, false);
+    lobbyViews();
+    for (const button of byId('home').querySelectorAll('[data-pace]')) {
+        button.addEventListener('click', () => {
+            choosePace(button.dataset.pace);
+            if (profile) byId(button.dataset.pace === 'custom' ? 'challenge-minutes' : 'rival-uid').focus();
+            else if (!embedded) byId('login').focus();
+        });
+    }
+    if (embedded) {
+        window.addEventListener('popstate', applyRoute);
+        document.addEventListener('click', event => {
+            const link = event.target.closest('a[href]');
+            if (!link || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey ||
+                event.altKey || event.shiftKey || link.target || link.hasAttribute('download')) return;
+            const url = new URL(link.href);
+            if (url.origin !== location.origin || !(url.pathname === '/' || statusPath.test(url.pathname) || gamePath.test(url.pathname))) return;
+            event.preventDefault();
+            navigate(url.pathname + url.hash);
+        });
+    }
     byId('lookup').addEventListener('submit', event => {
         event.preventDefault();
-        location.assign(internalPath('/games/' + byId('game-id').value));
+        navigate('/games/' + byId('game-id').value);
     });
-    if (gameId) byId('top-login').href = '/auth/login?next=' + encodeURIComponent(location.pathname);
-    if (embedded) {
-        byId('login').hidden = byId('top-login').hidden = true;
-        byId('activity-login').hidden = false;
-    }
-    try {
-        profile = embedded ? await activityProfile() : await api('/api/me');
-        byId('friends-link').hidden = false;
-        byId('login').hidden = byId('top-login').hidden = byId('activity-login').hidden = true;
-        byId('profile').textContent = profile.name + ' · UID ' + profile.uid;
-        byId('profile').hidden = false;
-    } catch (error) {
-        if (embedded) {
-            byId('activity-login').textContent = 'Could not connect to Discord. Close the Activity and try again.';
-            byId('game-error').textContent = error.message;
-        }
-    }
-    if (!gameId) {
-        if (!profile) return;
-        allowChallenges();
-        enableSocial();
-        updateRecent();
-        setInterval(updateRecent, 5000);
-        return;
-    }
     document.querySelectorAll('[data-action]').forEach(button => button.addEventListener('click', () => act(button.dataset.action)));
     for (const button of document.querySelectorAll('[data-review]')) button.addEventListener('click', () => {
         if (!game) return;
@@ -649,9 +693,28 @@ async function initialize() {
         event.preventDefault();
         act('move', byId('move').value);
     });
-    getGame();
-    setInterval(getGame, 1500);
-    setInterval(updateClocks, 250);
+    void loadChessground();
+    applyRoute();
+    if (embedded) {
+        byId('login').hidden = byId('top-login').hidden = true;
+        byId('activity-login').hidden = false;
+    }
+    try {
+        profile = embedded ? await activityProfile() : await api('/api/me');
+        byId('login').hidden = byId('top-login').hidden = byId('activity-login').hidden = true;
+        byId('profile').textContent = profile.name + ' · UID ' + profile.uid;
+        byId('profile').hidden = false;
+        allowChallenges();
+        enableSocial();
+        if (game) showGame(game);
+        applyRoute();
+    } catch (error) {
+        if (embedded) {
+            byId('activity-login').textContent = 'Could not connect to Discord. Close the Activity and try again.';
+            byId('game-error').textContent = error.message;
+            if (!game) getGame();
+        }
+    }
 }
 
 initialize();
