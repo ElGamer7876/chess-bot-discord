@@ -43,6 +43,8 @@ Install the official [Stockfish 19](https://github.com/official-stockfish/Stockf
 
 The two opening moves use separate deadlines before the main clocks begin. Missing one of these deadlines aborts the game without changing Elo. Players can queue one premove in the Activity or web board. A game-start notice appears in the web interface and is sent by Discord DM when the player allows it and Discord accepts delivery.
 
+Use `/chess continue` to find active games and pending challenges, or `/chess turn` to see the turn, clocks and last move. Players can decline a draw and request a rematch from Discord or the board. Casual rematches reverse the previous colors. Rated rematches draw colors at random.
+
 Fair play reports can be filed by participants in human games. The service keeps private engine-agreement signals from completed rated games for review. Set `FAIR_PLAY_REVIEWERS` to the comma-separated Discord IDs of authorized reviewers to expose `/api/fair-play/review` to those accounts.
 
 **Chess TV** lists live human games between players with public profiles by time category. Anyone can follow the board, clocks, and move history. Spectators do not see the players’ chat.

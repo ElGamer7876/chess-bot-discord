@@ -322,8 +322,10 @@ function showGame(data) {
         const action = button.dataset.action;
         button.hidden = !participant || !(pending ? (action === 'cancel' ? challenger :
             ['accept', 'decline'].includes(action) && !challenger) :
-            active && (action === 'draw' || action === 'resign' && !data.openingDeadline ||
-                action === 'abort' && data.openingDeadline || action === 'claim' && data.claim && canMove()));
+            (active && (action === 'draw' || action === 'resign' && !data.openingDeadline ||
+                action === 'abort' && data.openingDeadline || action === 'claim' && data.claim && canMove() ||
+                action === 'reject_draw' && rivalOffer)) ||
+            (action === 'rematch' && data.status === 'finished' && data.control && !data.engine));
         button.disabled = sending;
         if (action === 'draw') button.textContent = rivalOffer ? 'Accept draw' :
             data.drawOffer ? 'Draw offered' : 'Offer a draw';
@@ -396,6 +398,10 @@ async function act(operation, move) {
             data = await api(path, body);
         }
         if (version !== routeVersion) return;
+        if (operation === 'rematch') {
+            navigate('/games/' + data.id);
+            return;
+        }
         byId('move').value = '';
         showGame(data);
     } catch (error) {

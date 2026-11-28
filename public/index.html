@@ -9,7 +9,7 @@
     <script src="/theme.js?v=3"></script>
     <link rel="stylesheet" href="/styles.css?v=7">
     <link rel="stylesheet" href="/generated/board.css">
-    <script type="module" src="/app.js?v=7"></script>
+    <script type="module" src="/app.js?v=8"></script>
 </head>
 <body>
     <header class="top" id="top">
@@ -229,9 +229,11 @@
                         <button data-action="decline" hidden>Decline</button>
                         <button data-action="cancel" hidden>Cancel</button>
                         <button data-action="draw" hidden>Offer a draw</button>
+                        <button data-action="reject_draw" hidden>Decline draw</button>
                         <button data-action="claim" hidden>Claim a draw</button>
                         <button data-action="abort" hidden>Abort</button>
                         <button data-action="resign" hidden>Resign</button>
+                        <button data-action="rematch" hidden>Rematch</button>
                         <a id="download" hidden>Download PGN</a>
                     </div>
                     <p id="game-error" class="error" role="alert"></p>

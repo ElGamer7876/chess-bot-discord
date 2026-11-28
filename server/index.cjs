@@ -277,6 +277,10 @@ app.post('/api/bot/engine', asyncRoute(async (req, res) => {
     if (typeof actor?.name !== 'string') throw new GameError('Invalid Discord identity.');
     res.json(await botGame(await player(db, actor), config));
 }));
+app.post('/api/bot/continue', asyncRoute(async (req, res) => {
+    const profile = await player(db, req.body?.actor);
+    res.json((await recentGames(profile.uid)).filter(game => game.status === 'active' || game.status === 'pending'));
+}));
 app.post('/api/bot/notifications', asyncRoute(async (_req, res) => res.json(await leaseDiscordNotices())));
 app.post('/api/bot/notifications/finish', asyncRoute(async (req, res) => {
     await finishDiscordNotice(req.body);

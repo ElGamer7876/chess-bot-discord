@@ -142,7 +142,7 @@ async function changeGame(actor, input, id) {
         throw new GameError('Invalid request ID.');
     }
     const operation = input.operation;
-    if (!['challenge', 'accept', 'decline', 'cancel', 'move', 'draw', 'claim', 'abort', 'resign'].includes(operation)) {
+    if (!['challenge', 'accept', 'decline', 'cancel', 'move', 'draw', 'reject_draw', 'claim', 'abort', 'resign', 'rematch'].includes(operation)) {
         throw new GameError('Unknown action.');
     }
     return transaction(async client => {
@@ -169,10 +169,14 @@ async function changeGame(actor, input, id) {
             [user.uid, input.requestId]);
         const previous = request.rows[0];
         if (previous) {
-            if (previous.operation !== operation || (id && previous.game_id !== id)) {
+            if (previous.operation !== operation || (id && operation !== 'rematch' && previous.game_id !== id)) {
                 throw new GameError('This request was already used for another action.', 409);
             }
-            return snapshot(await getLocked(client, previous.game_id), Date.now());
+            const saved = await getLocked(client, previous.game_id);
+            if (operation === 'rematch' && saved.state.rematchOf !== id) {
+                throw new GameError('This request was already used for another game.', 409);
+            }
+            return snapshot(saved, Date.now());
         }
 
         let game;
@@ -183,6 +187,32 @@ async function changeGame(actor, input, id) {
             game = await createGame(client, user.uid, rival.uid, control, {
                 rated: input.rated === true, color: input.color ?? 'white',
             });
+        } else if (operation === 'rematch') {
+            const source = await getLocked(client, validId(id));
+            const wasWhite = user.uid === source.white_uid;
+            if (!wasWhite && user.uid !== source.black_uid) throw new GameError('Only the players can request a rematch.', 403);
+            if (source.state.status !== 'finished' || source.state.engine || !source.state.control) {
+                throw new GameError('A rematch is available after a completed human game.', 409);
+            }
+            if (source.state.rematchId) {
+                game = await getLocked(client, source.state.rematchId);
+                const previousStatus = game.state.status;
+                expire(game.state, position(game.state), now);
+                if (previousStatus !== game.state.status) await saveGame(client, game);
+                if (game.state.status === 'cancelled') game = undefined;
+            }
+            if (!game) {
+                const opponent = wasWhite ? source.black_uid : source.white_uid;
+                const { rowCount } = await client.query("SELECT 1 FROM players WHERE uid = $1 AND discord_id NOT LIKE 'deleted:%'", [opponent]);
+                if (!rowCount) throw new GameError('Your previous opponent is unavailable.', 409);
+                game = await createGame(client, user.uid, opponent, source.state.control, {
+                    rated: source.state.rated, color: wasWhite ? 'black' : 'white',
+                });
+                game.state.rematchOf = source.id;
+                source.state.rematchId = game.id;
+                await saveGame(client, game);
+                await saveGame(client, source);
+            }
         } else {
             game = await getLocked(client, validId(id));
             now = Date.now();

@@ -148,7 +148,7 @@ function play(game, uid, operation, move, now) {
             startGame(state, now);
             return;
         }
-        if (operation === 'cancel' || (operation === 'decline' && challenged)) {
+        if ((operation === 'cancel' && !challenged) || (operation === 'decline' && challenged)) {
             state.status = 'cancelled';
             return;
         }
@@ -174,6 +174,11 @@ function play(game, uid, operation, move, now) {
         } else {
             state.drawOffer = uid;
         }
+        return;
+    }
+    if (operation === 'reject_draw') {
+        if (!state.drawOffer || state.drawOffer === uid) throw new GameError('There is no draw offer to decline.', 409);
+        state.drawOffer = null;
         return;
     }
     if (operation === 'claim') {

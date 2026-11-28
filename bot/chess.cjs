@@ -31,12 +31,17 @@ const data = new SlashCommandBuilder()
     .addSubcommand(command => idOption(command.setName('move').setDescription('Play a move'))
         .addStringOption(option => option.setName('move').setDescription('Example: Nf3, g1f3, or a7a8q').setRequired(true).setMaxLength(30)))
     .addSubcommand(command => idOption(command.setName('position').setDescription('View the board and whose turn it is')))
+    .addSubcommand(command => idOption(command.setName('turn').setDescription('See the current turn, clocks, and last move')))
     .addSubcommand(command => idOption(command.setName('accept').setDescription('Accept a challenge')))
     .addSubcommand(command => idOption(command.setName('decline').setDescription('Decline a challenge')))
+    .addSubcommand(command => idOption(command.setName('cancel').setDescription('Cancel a challenge you sent')))
     .addSubcommand(command => idOption(command.setName('draw').setDescription('Offer or accept a draw')))
+    .addSubcommand(command => idOption(command.setName('declinedraw').setDescription('Decline your opponent’s draw offer')))
     .addSubcommand(command => idOption(command.setName('claim').setDescription('Claim a draw by repetition or the fifty-move rule')))
     .addSubcommand(command => idOption(command.setName('abort').setDescription('Abort before both players have moved')))
     .addSubcommand(command => idOption(command.setName('resign').setDescription('Resign from a game')))
+    .addSubcommand(command => idOption(command.setName('rematch').setDescription('Challenge your previous opponent to another game')))
+    .addSubcommand(command => command.setName('continue').setDescription('Find your active games and pending challenges'))
     .addSubcommand(command => command.setName('profile').setDescription('Find your chess UID and ratings'))
     .addSubcommand(command => command.setName('status').setDescription('Check the service status'))
     .addSubcommand(command => command.setName('open').setDescription('Launch the chess Activity in Discord'))
@@ -54,8 +59,9 @@ const data = new SlashCommandBuilder()
     });
 
 const operations = {
-    challenge: 'challenge', move: 'move', position: 'view', accept: 'accept',
-    decline: 'decline', draw: 'draw', claim: 'claim', abort: 'abort', resign: 'resign',
+    challenge: 'challenge', move: 'move', position: 'view', turn: 'view', accept: 'accept',
+    decline: 'decline', cancel: 'cancel', draw: 'draw', declinedraw: 'reject_draw',
+    claim: 'claim', abort: 'abort', resign: 'resign', rematch: 'rematch',
 };
 const labels = { operational: 'Operational', unavailable: 'Offline', unknown: 'No signal' };
 const pieces = {
@@ -99,7 +105,10 @@ function renderGame(game) {
     }
     const turn = game.turn === 'w' ? game.white : game.black;
     let state = 'Challenge pending';
-    if (game.status === 'cancelled') state = game.reason === 'opening timeout' ? 'Aborted: an opening move was not played' : 'Game canceled';
+    if (game.status === 'cancelled') state = {
+        'opening timeout': 'Aborted: an opening move was not played',
+        'challenge expired': 'Challenge expired',
+    }[game.reason] || 'Game canceled';
     if (game.status === 'active') state = 'To move: ' + safeName(turn.name) +
         (game.history.length ? ' · Last move: ' + game.history.at(-1) : '');
     if (game.result) state = game.result + ' · ' + game.reason;
@@ -221,7 +230,7 @@ function setup(secret = configuredSecret()) {
             return;
         }
         if (button) await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-        else await interaction.deferReply({ flags: social || ['profile', 'status'].includes(command) ? MessageFlags.Ephemeral : undefined });
+        else await interaction.deferReply({ flags: social || ['profile', 'status', 'continue'].includes(command) ? MessageFlags.Ephemeral : undefined });
         try {
             if (social) {
                 const result = await request('/api/bot/friends', {
@@ -239,6 +248,13 @@ function setup(secret = configuredSecret()) {
                 const profile = await request('/api/bot/profile', { actor: actor(interaction.user) });
                 const elo = profile.ratings?.map(item => titleCase(item.category) + ': **' + item.elo + '**').join(' · ');
                 return await interaction.editReply('Your chess UID is **' + profile.uid + '**.' + (elo ? '\n' + elo : ''));
+            }
+            if (command === 'continue') {
+                const games = await request('/api/bot/continue', { actor: actor(interaction.user) });
+                const lines = games.slice(0, 8).map(game => '[#' + game.id + '](' + new URL('/games/' + game.id, site).href + ') · ' +
+                    safeName(game.white) + ' vs. ' + safeName(game.black) + ' · ' + (game.status === 'active' ? 'In progress' : 'Challenge'));
+                if (games.length > 8) lines.push('[All games](' + new URL('/#my-games', site).href + ')');
+                return await interaction.editReply({ content: lines.join('\n') || 'You have no games or challenges to continue.', allowedMentions: noMentions });
             }
             if (command === 'status') {
                 const status = await request('/api/status');
