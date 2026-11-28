@@ -5,7 +5,9 @@ const pieces = { k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 
 const startFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const gameId = /^\/(?:games|partidas)\/([1-9]\d*)\/?$/.exec(location.pathname)?.[1];
 const statusPage = /^\/status\/?$/.test(location.pathname);
-const embedded = window.parent !== window && new URLSearchParams(location.search).has('frame_id');
+const activityParams = new URLSearchParams(location.search);
+const embedded = window.parent !== window && activityParams.has('frame_id');
+const activitySessionKey = 'chess-activity:' + (activityParams.get('instance_id') || activityParams.get('frame_id'));
 const internalPath = path => {
     const [pathname, fragment] = path.split('#');
     return pathname + (embedded ? location.search : '') + (fragment ? '#' + fragment : '');
@@ -328,6 +330,14 @@ async function updateStatus() {
 }
 
 async function activityProfile() {
+    // Discord can keep the Activity instance alive across navigation without replaying the SDK handshake.
+    // Keep only our signed session token, scoped to this Activity instance and this browser tab.
+    try {
+        auth = sessionStorage.getItem(activitySessionKey);
+        if (auth) return await api('/api/me');
+    } catch {
+        auth = null;
+    }
     const { DiscordSDK } = await import('/generated/sdk.js');
     const { clientId } = await api('/api/config');
     // Only the Discord window can feed RPC messages to the SDK parser.
@@ -349,6 +359,11 @@ async function activityProfile() {
     const session = await api('/api/activity/session', { code });
     await sdk.commands.authenticate({ access_token: session.accessToken });
     auth = session.token;
+    try {
+        sessionStorage.setItem(activitySessionKey, auth);
+    } catch {
+        // The current Activity still has a session when the browser blocks storage.
+    }
     return session.profile;
 }
 
