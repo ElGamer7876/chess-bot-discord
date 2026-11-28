@@ -296,8 +296,9 @@ async function removeProfile(identity) {
         if (!result.rowCount) throw new GameError('The profile is already unavailable.', 404);
         await client.query('DELETE FROM game_requests WHERE actor = $1', [identity.uid]);
         await client.query('DELETE FROM friendships WHERE first_uid = $1 OR second_uid = $1', [identity.uid]);
+        await client.query('DELETE FROM sound_packs WHERE author_uid = $1', [identity.uid]);
     });
 }
 
 module.exports = { db, initialize, player, readGame, changeGame, recentGames, ratings, expireGames,
-    accountSettings, updateSettings, publicProfile, friends, findPlayers, changeFriend, removeProfile };
+    transaction, validId, accountSettings, updateSettings, publicProfile, friends, findPlayers, changeFriend, removeProfile };

@@ -7,9 +7,9 @@
     <title>Chess on Discord</title>
     <link rel="icon" type="image/png" href="/assets/chess-icon.png">
     <script src="/theme.js?v=3"></script>
-    <link rel="stylesheet" href="/styles.css?v=3">
+    <link rel="stylesheet" href="/styles.css?v=4">
     <link rel="stylesheet" href="/generated/board.css">
-    <script type="module" src="/app.js?v=3"></script>
+    <script type="module" src="/app.js?v=4"></script>
 </head>
 <body>
     <header class="top" id="top">
@@ -32,7 +32,7 @@
                 </button>
                 <a id="top-login" href="/auth/login">Sign in</a>
                 <a href="/" id="profile" hidden></a>
-                <a href="/settings" id="settings-link" hidden>Settings</a>
+                <a href="/settings" id="settings-link">Settings</a>
             </div>
         </nav>
     </header>
@@ -244,6 +244,7 @@
                 <a href="#display-settings">Board and display</a>
                 <a href="#play-settings">Game behavior</a>
                 <a href="#privacy-settings">Privacy</a>
+                <a href="#sound-settings">Sounds</a>
             </section>
             <div class="panel account-content">
                 <h1>Settings</h1>
@@ -299,6 +300,52 @@
                         <span id="settings-feedback" role="status"></span>
                     </div>
                 </form>
+                <section id="sound-settings" class="sound-settings" aria-labelledby="sound-title">
+                    <h2 id="sound-title">Sounds</h2>
+                    <div class="settings-row">
+                        <p id="active-sounds">Sounds are off.</p>
+                        <button type="button" id="clear-sounds" hidden>Turn off</button>
+                    </div>
+                    <label class="settings-row"><span>Volume</span><input type="range" id="sound-volume" min="0" max="100" value="65"></label>
+                    <label for="sound-import">Open a .pckchess file</label>
+                    <input type="file" id="sound-import" accept=".pckchess">
+                    <details>
+                        <summary>Create a sound pack</summary>
+                        <form id="sound-builder">
+                            <label for="sound-name">Pack name</label>
+                            <input required type="text" id="sound-name" maxlength="80">
+                            <label for="sound-description">Description</label>
+                            <textarea id="sound-description" rows="2" maxlength="300"></textarea>
+                            <p class="settings-help">Add short WAV, Ogg, or MP3 clips, up to 150 kB each.</p>
+                            <div id="sound-inputs"></div>
+                            <button type="submit">Prepare pack</button>
+                        </form>
+                    </details>
+                    <section id="sound-review" class="sound-review" hidden>
+                        <h3 id="sound-review-name"></h3>
+                        <p id="sound-review-description"></p>
+                        <div class="sound-preview-actions" id="sound-previews"></div>
+                        <div class="sound-pack-actions">
+                            <button type="button" id="use-sounds">Use on this device</button>
+                            <a class="primary" id="save-sounds" download>Download .pckchess</a>
+                            <button type="button" id="publish-sounds" hidden>Publish to community</button>
+                        </div>
+                    </section>
+                    <p id="sound-feedback" role="status" hidden></p>
+                    <section aria-labelledby="sound-community-title">
+                        <h3 id="sound-community-title">Community sound packs</h3>
+                        <form class="form-row" id="sound-search" role="search" aria-label="Search sound packs">
+                            <input id="sound-query" aria-label="Pack or author name" placeholder="Pack or author name" maxlength="100" type="search">
+                            <button type="submit">Search</button>
+                        </form>
+                        <ul class="people" id="community-sounds"></ul>
+                        <button type="button" id="more-sounds" hidden>Show more</button>
+                    </section>
+                    <section id="my-sounds" aria-labelledby="my-sounds-title" hidden>
+                        <h3 id="my-sounds-title">My published packs</h3>
+                        <ul class="people" id="owned-sounds"></ul>
+                    </section>
+                </section>
             </div>
         </section>
     </main>

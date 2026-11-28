@@ -36,6 +36,7 @@ let showLobbyFragment;
 let account;
 let accountError;
 let authFinished = false;
+let sounds;
 
 async function api(path, body) {
     const headers = {};
@@ -183,6 +184,13 @@ function updateClocks() {
 function showGame(data) {
     const nextKey = [data.fen, profile?.uid, data.status, sending, reviewPly, !!boardLibrary].join('|');
     if (game !== data) fetchedAt = performance.now();
+    if (game?.id === data.id && sounds) {
+        if (data.result && !game.result) sounds.play('end');
+        else if (data.history.length > game.history.length) {
+            const move = data.history.at(-1);
+            sounds.play(/[+#]$/.test(move) ? 'check' : move.includes('x') ? 'capture' : 'move');
+        }
+    }
     game = data;
     byId('game-loading').hidden = true;
     byId('game-board-view').hidden = byId('game-panel').hidden = false;
@@ -552,12 +560,12 @@ function showSettings() {
     const form = byId('settings-form');
     form.hidden = !account;
     note.hidden = !!account;
+    if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView({ block: 'start' });
     if (!account) {
         note.textContent = !authFinished ? 'Loading settings…' :
             accountError || (embedded ? 'Connect this Activity to Discord to change settings.' : 'Sign in with Discord to change settings.');
         return;
     }
-    if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView({ block: 'start' });
 }
 
 function fillSettings(data) {
@@ -762,6 +770,7 @@ function applyRoute() {
         displayProfile(viewPlayer);
     } else if (settingsPage) {
         showSettings();
+        sounds?.activatePanel();
     } else {
         showLobbyFragment();
         if (location.hash === '#friends-panel' && profile) byId('friends-panel').scrollIntoView();
@@ -824,6 +833,13 @@ async function initialize() {
         act('move', byId('move').value);
     });
     void loadChessground();
+    import('/sounds.js?v=1').then(({ createSounds }) => {
+        sounds = createSounds({ api, getToken: () => auth, isSignedIn: () => !!profile, embedded });
+        if (settingsPath.test(location.pathname)) sounds.activatePanel();
+    }).catch(() => {
+        byId('sound-feedback').hidden = false;
+        byId('sound-feedback').textContent = 'Could not load sound settings. Reload and try again.';
+    });
     applyRoute();
     if (embedded) {
         byId('login').hidden = byId('top-login').hidden = true;

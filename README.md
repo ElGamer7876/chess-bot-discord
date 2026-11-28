@@ -32,3 +32,5 @@ Choose Bullet (1+0), Blitz (3+2), Rapid (10+5), Daily (one day for each move), o
 Find players by display name or UID under **Friends** or with `/chess friends search`. The recipient accepts the request in either client. Friends can then start a challenge from the web board.
 
 Player profiles show per-category Elo and recent games at `/players/<uid>`. Signed-in players can edit their bio, display and game preferences, profile visibility, search visibility, and friend request preferences under **Settings**.
+
+**Settings → Sounds** imports and builds `.pckchess` files, previews their clips, and can keep them on the current device or publish them to the community catalog. Version 1 is UTF-8 JSON with `format: "pckchess"`, `version: 1`, a name, a description, and a `sounds` map. The supported keys are `move`, `capture`, `check`, and `end`. Each value has a MIME `type` and base64 `data` for a WAV, Ogg, or MP3 clip up to 150 kB. The entire file is limited to 850 kB.

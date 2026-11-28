@@ -1,0 +1,326 @@
+import { SOUND_PACK_TYPE, MAX_PACK_BYTES, MAX_CLIP_BYTES, soundEvents, audioMime,
+    decodeClip, encodeClip, parsePack, validatePack, packFilename } from '/sound-pack.mjs';
+
+const node = id => document.getElementById(id);
+const defaultVolume = 65;
+
+function openLibrary() {
+    return new Promise((resolve, reject) => {
+        const request = indexedDB.open('chess-sounds', 1);
+        request.onupgradeneeded = () => request.result.createObjectStore('preferences');
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+    });
+}
+
+async function soundPreference(value) {
+    const database = await openLibrary();
+    try {
+        return await new Promise((resolve, reject) => {
+            const store = database.transaction('preferences', value === undefined ? 'readonly' : 'readwrite');
+            const values = store.objectStore('preferences');
+            const request = value === undefined ? values.get('selected') : values.put(value, 'selected');
+            store.oncomplete = () => resolve(request.result);
+            store.onabort = () => reject(store.error || new Error('Local sound storage is unavailable.'));
+        });
+    } finally {
+        database.close();
+    }
+}
+
+export function createSounds({ api, getToken, isSignedIn, embedded }) {
+    let active = null;
+    let candidate = null;
+    let candidateCanPublish = false;
+    let volume = defaultVolume;
+    let exportUrl;
+    let audio;
+    let decoded = new WeakMap();
+    let page = { next: null, query: '' };
+    let catalogRequest = 0;
+    let ready = false;
+
+    function notice(message) {
+        node('sound-feedback').textContent = message;
+        node('sound-feedback').hidden = !message;
+    }
+
+    function updateSelection() {
+        node('active-sounds').textContent = active ? active.name + ' · On this device' : 'Sounds are off.';
+        node('clear-sounds').hidden = !active;
+        node('sound-volume').value = volume;
+    }
+
+    function getAudio() {
+        if (!audio) audio = new AudioContext();
+        return audio;
+    }
+
+    async function playClip(clip, preview = false) {
+        const context = getAudio();
+        if (context.state === 'suspended') {
+            if (!preview) return;
+            await context.resume();
+        }
+        let buffer = decoded.get(clip);
+        if (!buffer) {
+            buffer = await context.decodeAudioData(decodeClip(clip.data).buffer);
+            decoded.set(clip, buffer);
+        }
+        const source = context.createBufferSource();
+        const gain = context.createGain();
+        source.buffer = buffer;
+        gain.gain.value = volume / 100;
+        source.connect(gain).connect(context.destination);
+        source.start();
+    }
+
+    function unlock() {
+        if (active && typeof AudioContext === 'function') getAudio().resume().catch(() => {});
+    }
+
+    async function changeActive(pack, message) {
+        active = pack;
+        decoded = new WeakMap();
+        updateSelection();
+        try {
+            await soundPreference({ pack, volume });
+            notice(message);
+        } catch {
+            notice('Local storage is unavailable. This sound choice will last for this tab.');
+        }
+    }
+
+    function reviewPack(pack, allowPublish = true) {
+        candidate = pack;
+        candidateCanPublish = allowPublish;
+        node('sound-review').hidden = false;
+        node('sound-review-name').textContent = pack.name;
+        node('sound-review-description').textContent = pack.description;
+        node('sound-review-description').hidden = !pack.description;
+        const save = node('save-sounds');
+        if (exportUrl) URL.revokeObjectURL(exportUrl);
+        exportUrl = URL.createObjectURL(new Blob([JSON.stringify(pack)], { type: SOUND_PACK_TYPE }));
+        save.href = exportUrl;
+        save.download = packFilename(pack.name);
+        save.hidden = embedded;
+        node('sound-previews').replaceChildren(...Object.entries(pack.sounds).map(([event, clip]) => {
+            const preview = document.createElement('button');
+            preview.type = 'button';
+            preview.textContent = 'Preview ' + soundEvents[event].toLowerCase();
+            preview.addEventListener('click', () => playClip(clip, true).catch(() => notice('This browser could not play that clip.')));
+            return preview;
+        }));
+        setAccess();
+        notice(embedded ? 'Use the website to export a local .pckchess file.' : '');
+    }
+
+    async function transfer(path, pack) {
+        const headers = {};
+        const token = getToken();
+        if (token) headers.Authorization = 'Bearer ' + token;
+        if (pack) headers['Content-Type'] = SOUND_PACK_TYPE;
+        const response = await fetch(path, {
+            headers, method: pack ? 'POST' : 'GET',
+            body: pack ? JSON.stringify(pack) : undefined,
+            signal: AbortSignal.timeout(10000),
+        });
+        if (!response.ok) {
+            const failure = await response.json().catch(() => null);
+            throw new Error(failure?.error || 'Could not reach the sound pack service.');
+        }
+        return pack ? response.json() : parsePack(await response.text());
+    }
+
+    function soundRows(items, owner, emptyText) {
+        if (!items.length) {
+            const empty = document.createElement('li');
+            empty.textContent = emptyText;
+            return [empty];
+        }
+        return items.map(item => {
+            const row = document.createElement('li');
+            const info = document.createElement('div');
+            const title = document.createElement('strong');
+            const author = document.createElement('small');
+            title.textContent = item.name;
+            author.textContent = item.author + (owner && !item.published ? ' · Unlisted' : '');
+            info.append(title, author);
+            if (item.description) {
+                const description = document.createElement('small');
+                description.textContent = item.description;
+                info.append(description);
+            }
+            const actions = document.createElement('div');
+            actions.className = 'person-actions';
+            const path = '/api/sound-packs/' + item.id;
+            const load = document.createElement('button');
+            load.type = 'button';
+            load.textContent = 'Preview and use';
+            load.addEventListener('click', async () => {
+                load.disabled = true;
+                try {
+                    reviewPack(await transfer(path), false);
+                    node('sound-review-name').scrollIntoView({ block: 'nearest' });
+                } catch (error) {
+                    notice(error.message);
+                } finally {
+                    load.disabled = false;
+                }
+            });
+            actions.append(load);
+            if (!embedded) {
+                const download = document.createElement('a');
+                download.href = path;
+                download.textContent = 'Download .pckchess';
+                actions.append(download);
+            }
+            if (owner) {
+                const toggle = document.createElement('button');
+                toggle.type = 'button';
+                toggle.textContent = item.published ? 'Unlist' : 'Publish again';
+                toggle.addEventListener('click', async () => {
+                    toggle.disabled = true;
+                    try {
+                        await api(path + '/visibility', { published: !item.published });
+                        await Promise.all([loadCommunity(page.query), loadOwn()]);
+                    } catch (error) {
+                        notice(error.message);
+                    } finally {
+                        toggle.disabled = false;
+                    }
+                });
+                actions.append(toggle);
+            }
+            row.append(info, actions);
+            return row;
+        });
+    }
+
+    async function loadCommunity(query = '', before) {
+        const request = ++catalogRequest;
+        const params = new URLSearchParams({ q: query });
+        if (before) params.set('before', before);
+        const data = await api('/api/sound-packs?' + params);
+        if (request !== catalogRequest) return;
+        page = { next: data.next, query };
+        const rows = soundRows(data.packs, false, 'No community sound packs found.');
+        const list = node('community-sounds');
+        if (before) list.append(...rows);
+        else list.replaceChildren(...rows);
+        node('more-sounds').hidden = !page.next;
+    }
+
+    async function loadOwn() {
+        if (!isSignedIn()) return;
+        const data = await api('/api/sound-packs/mine');
+        node('owned-sounds').replaceChildren(...soundRows(data.packs, true, 'You have no community packs yet.'));
+    }
+
+    function setAccess() {
+        node('publish-sounds').hidden = !isSignedIn() || !candidateCanPublish;
+        node('my-sounds').hidden = !isSignedIn();
+    }
+
+    function activatePanel() {
+        setAccess();
+        if (!ready) {
+            ready = true;
+            loadCommunity().catch(error => notice(error.message));
+        }
+        loadOwn().catch(error => notice(error.message));
+    }
+
+    for (const [event, label] of Object.entries(soundEvents)) {
+        const row = document.createElement('label');
+        row.className = 'settings-row';
+        row.textContent = label;
+        const picker = document.createElement('input');
+        picker.type = 'file';
+        picker.name = event;
+        picker.accept = '.wav,.ogg,.opus,.mp3,audio/wav,audio/ogg,audio/mpeg';
+        row.append(picker);
+        node('sound-inputs').append(row);
+    }
+    node('sound-import').addEventListener('change', async event => {
+        const file = event.target.files[0];
+        if (!file) return;
+        try {
+            if (file.size > MAX_PACK_BYTES) throw new Error('A .pckchess file must be under 850 kB.');
+            reviewPack(parsePack(await file.text()));
+        } catch (error) {
+            notice(error.message);
+        } finally {
+            event.target.value = '';
+        }
+    });
+    node('sound-builder').addEventListener('submit', async event => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const button = form.querySelector('button');
+        button.disabled = true;
+        try {
+            const sounds = {};
+            for (const key of Object.keys(soundEvents)) {
+                const file = form.elements.namedItem(key).files[0];
+                if (!file) continue;
+                if (file.size > MAX_CLIP_BYTES) throw new Error(soundEvents[key] + ' must be under 150 kB.');
+                const bytes = new Uint8Array(await file.arrayBuffer());
+                sounds[key] = { type: audioMime(bytes), data: encodeClip(bytes) };
+            }
+            reviewPack(validatePack({ format: 'pckchess', version: 1, name: node('sound-name').value,
+                description: node('sound-description').value, sounds }));
+        } catch (error) {
+            notice(error.message);
+        } finally {
+            button.disabled = false;
+        }
+    });
+    node('use-sounds').addEventListener('click', () => {
+        if (!candidate) return;
+        changeActive(candidate, 'Sound pack saved on this device.');
+        unlock();
+    });
+    node('clear-sounds').addEventListener('click', () => changeActive(null, 'Sounds are off.'));
+    node('sound-volume').addEventListener('input', event => { volume = Number(event.target.value); });
+    node('sound-volume').addEventListener('change', () => {
+        soundPreference({ pack: active, volume }).catch(() => notice('Volume saved for this tab.'));
+    });
+    node('publish-sounds').addEventListener('click', async event => {
+        if (!candidate || !candidateCanPublish || !isSignedIn()) return;
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+            await transfer('/api/sound-packs', candidate);
+            notice('Pack published. Players can find it in the community catalog.');
+            await Promise.all([loadCommunity(), loadOwn()]);
+        } catch (error) {
+            notice(error.message);
+        } finally {
+            button.disabled = false;
+        }
+    });
+    node('sound-search').addEventListener('submit', event => {
+        event.preventDefault();
+        loadCommunity(node('sound-query').value.trim()).catch(error => notice(error.message));
+    });
+    node('more-sounds').addEventListener('click', () => {
+        if (page.next) loadCommunity(page.query, page.next).catch(error => notice(error.message));
+    });
+    document.addEventListener('pointerdown', unlock, { passive: true });
+    document.addEventListener('keydown', unlock);
+    soundPreference().then(value => {
+        if (!value) return;
+        active = value.pack && validatePack(value.pack);
+        volume = value.volume ?? defaultVolume;
+        updateSelection();
+    }).catch(() => {});
+    return {
+        activatePanel,
+        play(event) {
+            if (!active) return;
+            const clip = active.sounds[event] ?? active.sounds.move;
+            if (clip) void playClip(clip).catch(() => {});
+        },
+    };
+}

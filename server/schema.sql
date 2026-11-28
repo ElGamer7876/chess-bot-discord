@@ -38,6 +38,18 @@ CREATE TABLE IF NOT EXISTS friendships (
 
 CREATE INDEX IF NOT EXISTS friendships_second_idx ON friendships (second_uid);
 
+CREATE TABLE IF NOT EXISTS sound_packs (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    author_uid bigint NOT NULL REFERENCES players(uid),
+    content_hash text NOT NULL,
+    manifest jsonb NOT NULL,
+    published boolean NOT NULL DEFAULT true,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (author_uid, content_hash)
+);
+
+CREATE INDEX IF NOT EXISTS sound_packs_public_idx ON sound_packs (id DESC) WHERE published;
+
 CREATE TABLE IF NOT EXISTS game_requests (
     actor bigint NOT NULL REFERENCES players(uid),
     request_id text NOT NULL,

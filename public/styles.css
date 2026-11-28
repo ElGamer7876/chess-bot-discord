@@ -201,6 +201,21 @@ button:disabled{opacity:.55;cursor:default}
 .settings-row select{max-width:52%}
 .settings-help{font-size:.85rem;margin:.25rem 0 0}
 .settings-footer{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+.sound-settings{margin-top:1.35rem;padding-top:1rem;border-top:1px solid var(--border)}
+.sound-settings :is(p,details){margin-bottom:.65rem}
+.sound-settings details{margin-block:.8rem}
+.sound-settings summary{cursor:pointer;color:var(--accent)}
+.sound-settings input[type=file]{max-width:100%;padding:.33rem;font-size:.9rem}
+.sound-settings #sound-builder{padding:.7rem;margin-top:.5rem;background:var(--well);border:1px solid var(--border);border-radius:4px}
+.sound-settings textarea{margin-bottom:.35rem}
+.sound-settings #sound-name{width:100%;margin-bottom:.65rem}
+.sound-review{padding:.7rem;border:1px solid var(--border);border-radius:4px;margin-block:.85rem;overflow-wrap:anywhere}
+.sound-review h3{margin-top:0}
+.sound-preview-actions,.sound-pack-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;margin-bottom:.4rem}
+.sound-preview-actions button,.sound-pack-actions button{padding:.38rem .65rem}
+.sound-settings .people li{overflow-wrap:anywhere}
+.sound-settings .person-actions{align-items:center}
+.sound-settings #sound-feedback{color:var(--accent);overflow-wrap:anywhere}
 dd{margin:0;color:var(--accent);text-align:right}
 dd[data-state=unavailable]{color:var(--danger)}
 footer{border-top:1px solid var(--border);padding-block:1rem;font-size:.9rem}
@@ -229,6 +244,7 @@ footer{border-top:1px solid var(--border);padding-block:1rem;font-size:.9rem}
     .account-layout{grid-template-columns:minmax(0,1fr)}
     .profile-ratings{grid-row:2}
     .account-menu{grid-auto-flow:column;overflow-x:auto;white-space:nowrap}
+    .sound-settings #sound-inputs .settings-row{align-items:flex-start;flex-direction:column}
     .game-panel[data-orientation=black] #white,.game-panel[data-orientation=white] #black{grid-area:clock-top}
     .game-panel[data-orientation=white] #white,.game-panel[data-orientation=black] #black{grid-area:clock-bottom}
     .player{grid-template-columns:minmax(0,1fr) auto;align-items:stretch}

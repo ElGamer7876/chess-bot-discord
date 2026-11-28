@@ -4,6 +4,8 @@ const { randomBytes, createHmac, timingSafeEqual } = require('node:crypto');
 const { db, initialize, player, changeGame, readGame, recentGames, ratings, expireGames,
     accountSettings, updateSettings, publicProfile, friends, findPlayers, changeFriend, removeProfile } = require('./store.cjs');
 const { GameError } = require('./game.mjs');
+const { SOUND_PACK_TYPE, MAX_PACK_BYTES, parsePack, packFilename } = require('../public/sound-pack.mjs');
+const { listSoundPacks, soundPack, publishSoundPack, setSoundPackVisibility } = require('./sounds.cjs');
 
 const app = express();
 const root = join(__dirname, '..', 'public');
@@ -106,6 +108,18 @@ app.use((req, res, next) => {
 });
 app.use(express.json({ limit: '12kb' }));
 
+app.post('/api/sound-packs', express.raw({ type: SOUND_PACK_TYPE, limit: MAX_PACK_BYTES }), asyncRoute(async (req, res) => {
+    const user = await requireSession(req);
+    if (!Buffer.isBuffer(req.body)) throw new GameError('Upload a .pckchess file.');
+    let pack;
+    try {
+        pack = parsePack(new TextDecoder('utf-8', { fatal: true }).decode(req.body));
+    } catch (error) {
+        throw new GameError(error.message);
+    }
+    res.status(201).json(await publishSoundPack(user.uid, pack));
+}));
+
 app.get('/auth/login', (req, res) => {
     const state = randomBytes(32).toString('base64url');
     res.cookie('chess_state', state, { ...cookieOptions, maxAge: 10 * 60 * 1000 });
@@ -157,6 +171,22 @@ app.post('/api/friends/:uid', asyncRoute(async (req, res) => {
     const user = await requireSession(req);
     if (!req.is('application/json')) throw new GameError('Send a valid friendship action.');
     await changeFriend(user.uid, req.params.uid, req.body?.operation);
+    res.json({ updated: true });
+}));
+app.get('/api/sound-packs', asyncRoute(async (req, res) => {
+    res.json(await listSoundPacks({ query: req.query.q, before: req.query.before }));
+}));
+app.get('/api/sound-packs/mine', asyncRoute(async (req, res) => {
+    res.json(await listSoundPacks({ owner: (await requireSession(req)).uid }));
+}));
+app.get('/api/sound-packs/:id', asyncRoute(async (req, res) => {
+    const manifest = await soundPack(req.params.id, (await optionalSession(req))?.uid);
+    res.attachment(packFilename(manifest.name)).set('Content-Type', SOUND_PACK_TYPE).send(JSON.stringify(manifest));
+}));
+app.post('/api/sound-packs/:id/visibility', asyncRoute(async (req, res) => {
+    const user = await requireSession(req);
+    if (!req.is('application/json')) throw new GameError('Send valid sound pack settings.');
+    await setSoundPackVisibility(user.uid, req.params.id, req.body?.published);
     res.json({ updated: true });
 }));
 app.post('/api/me/delete', asyncRoute(async (req, res) => {
