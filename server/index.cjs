@@ -6,6 +6,13 @@ const { db, initialize, player, changeGame, readGame, recentGames, ratings, expi
 const { GameError } = require('./game.mjs');
 const { SOUND_PACK_TYPE, MAX_PACK_BYTES, parsePack, packFilename } = require('../public/sound-pack.mjs');
 const { listSoundPacks, soundPack, publishSoundPack, setSoundPackVisibility } = require('./sounds.cjs');
+const { lobbyCounts, lobbyAction } = require('./lobby.cjs');
+const { readChat, postChat } = require('./chat.cjs');
+const { engineAvailable, botGame, playEngineTurn, analyzeGame } = require('./engine.mjs');
+const { nextPuzzle, tryPuzzle } = require('./puzzles.mjs');
+const { webNotices, readNotice, leaseDiscordNotices, finishDiscordNotice } = require('./notifications.cjs');
+const { reportFairPlay, scanFairPlayGame, fairPlayReview } = require('./fair-play.mjs');
+const { liveGames } = require('./tv.cjs');
 
 const app = express();
 const root = join(__dirname, '..', 'public');
@@ -140,13 +147,37 @@ app.get('/auth/callback', asyncRoute(async (req, res) => {
 }));
 
 function safeReturn(path) {
-    if (path === '/privacy' || path === '/settings') return path;
+    if (path === '/privacy' || path === '/settings' || path === '/puzzles' || path === '/tv') return path;
     return typeof path === 'string' && /^\/(?:games|partidas|players)\/[1-9][0-9]{0,18}$/.test(path) ? path : '/';
 }
 
 app.get('/api/config', (_req, res) => res.json({ clientId }));
+app.get('/api/tv', asyncRoute(async (req, res) => res.json(await liveGames(req.query.mode))));
+app.get('/api/lobby', asyncRoute(async (_req, res) => res.json({ modes: await lobbyCounts(), engine: engineAvailable() })));
+app.post('/api/lobby', asyncRoute(async (req, res) => {
+    res.json(await lobbyAction((await requireSession(req)).uid, req.body || {}));
+}));
+app.post('/api/engine/game', asyncRoute(async (req, res) => {
+    res.status(201).json(await botGame(await requireSession(req), req.body || {}));
+}));
+app.post('/api/puzzles/next', asyncRoute(async (req, res) => {
+    res.json(await nextPuzzle((await requireSession(req)).uid, req.body?.difficulty));
+}));
+app.post('/api/puzzles/:id/move', asyncRoute(async (req, res) => {
+    res.json(await tryPuzzle((await requireSession(req)).uid, req.params.id, req.body?.move));
+}));
 app.post('/api/activity/session', asyncRoute(async (req, res) => res.json(await authorize(req.body?.code, false))));
 app.get('/api/me', asyncRoute(async (req, res) => res.json(await player(db, await requireSession(req)))));
+app.get('/api/me/game-notifications', asyncRoute(async (req, res) => {
+    res.json(await webNotices((await requireSession(req)).uid));
+}));
+app.post('/api/me/game-notifications/:id', asyncRoute(async (req, res) => {
+    await readNotice((await requireSession(req)).uid, req.params.id);
+    res.json({ read: true });
+}));
+app.get('/api/fair-play/review', asyncRoute(async (req, res) => {
+    res.json(await fairPlayReview((await requireSession(req)).id));
+}));
 app.get('/api/me/ratings', asyncRoute(async (req, res) => {
     res.json(await ratings((await requireSession(req)).uid));
 }));
@@ -205,8 +236,21 @@ app.post('/api/games', asyncRoute(async (req, res) => {
     if (!req.is('application/json') || typeof req.body?.rivalUid !== 'string') {
         throw new GameError('Enter your opponent’s UID.');
     }
-    const { rivalUid, minutes, increment, days, preset, rated, requestId } = req.body;
-    res.status(201).json(await changeGame(user, { operation: 'challenge', rivalUid, minutes, increment, days, preset, rated, requestId }));
+    const { rivalUid, minutes, increment, days, preset, rated, color, requestId } = req.body;
+    res.status(201).json(await changeGame(user, { operation: 'challenge', rivalUid, minutes, increment, days, preset, rated, color, requestId }));
+}));
+app.get('/api/games/:id/chat', asyncRoute(async (req, res) => res.json(await readChat(req.params.id, (await requireSession(req)).uid))));
+app.post('/api/games/:id/chat', asyncRoute(async (req, res) => {
+    const user = await requireSession(req);
+    await postChat(req.params.id, user.uid, req.body?.message);
+    res.json({ sent: true });
+}));
+app.get('/api/games/:id/analysis', asyncRoute(async (req, res) => {
+    res.json(await analyzeGame(req.params.id, (await requireSession(req)).uid, req.query.ply));
+}));
+app.post('/api/games/:id/fair-play', asyncRoute(async (req, res) => {
+    await reportFairPlay(req.params.id, (await requireSession(req)).uid, req.body?.reason);
+    res.json({ reported: true });
 }));
 app.get('/api/games/:id', asyncRoute(async (req, res) => {
     res.json(await readGame(req.params.id, (await optionalSession(req))?.uid));
@@ -227,6 +271,16 @@ app.use('/api/bot', (req, res, next) => {
 app.post('/api/bot/profile', asyncRoute(async (req, res) => {
     const profile = await player(db, req.body?.actor);
     res.json({ ...profile, ratings: await ratings(profile.uid) });
+}));
+app.post('/api/bot/engine', asyncRoute(async (req, res) => {
+    const { actor, ...config } = req.body || {};
+    if (typeof actor?.name !== 'string') throw new GameError('Invalid Discord identity.');
+    res.json(await botGame(await player(db, actor), config));
+}));
+app.post('/api/bot/notifications', asyncRoute(async (_req, res) => res.json(await leaseDiscordNotices())));
+app.post('/api/bot/notifications/finish', asyncRoute(async (req, res) => {
+    await finishDiscordNotice(req.body);
+    res.sendStatus(204);
 }));
 app.post('/api/bot/friends', asyncRoute(async (req, res) => {
     const { actor, operation, uid, query } = req.body || {};
@@ -270,7 +324,7 @@ app.get('/api/status', asyncRoute(async (_req, res) => {
     res.json({ api: 'operational', database, bot, observedAt, checkedAt: new Date().toISOString() });
 }));
 
-app.get(['/games/:id', '/partidas/:id', '/settings', '/players/:uid'], (_req, res) => res.sendFile(join(root, 'index.html')));
+app.get(['/games/:id', '/partidas/:id', '/settings', '/players/:uid', '/puzzles', '/tv'], (_req, res) => res.sendFile(join(root, 'index.html')));
 app.get('/status', (_req, res) => res.sendFile(join(root, 'index.html')));
 app.get(['/terms', '/terminos'], (_req, res) => res.sendFile(join(root, 'terminos.html')));
 app.get(['/conditions', '/condiciones'], (_req, res) => res.sendFile(join(root, 'condiciones.html')));
@@ -286,9 +340,17 @@ if (require.main === module) {
     app.listen(Number(process.env.PORT || 3000), process.env.HOST || '127.0.0.1');
     const sweep = async () => {
         await expireGames().catch(error => console.error('Clock check:', error.message));
-        setTimeout(sweep, 15000).unref();
+        setTimeout(sweep, 2000).unref();
     };
-    const prepare = () => initialize().then(sweep).catch(error => {
+    const engineTick = async () => {
+        await playEngineTurn().catch(error => console.error('Engine turn:', error.message));
+        setTimeout(engineTick, 400).unref();
+    };
+    const fairPlayTick = async () => {
+        await scanFairPlayGame().catch(error => console.error('Fair play scan:', error.message));
+        setTimeout(fairPlayTick, 6000).unref();
+    };
+    const prepare = () => initialize().then(() => { void sweep(); void engineTick(); void fairPlayTick(); }).catch(error => {
         console.error('PostgreSQL is unavailable:', error.message);
         setTimeout(prepare, 15000).unref();
     });

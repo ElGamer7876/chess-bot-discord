@@ -50,6 +50,67 @@ CREATE TABLE IF NOT EXISTS sound_packs (
 
 CREATE INDEX IF NOT EXISTS sound_packs_public_idx ON sound_packs (id DESC) WHERE published;
 
+CREATE TABLE IF NOT EXISTS lobby_queue (
+    uid bigint PRIMARY KEY REFERENCES players(uid),
+    preset text NOT NULL,
+    rated boolean NOT NULL,
+    color text NOT NULL CHECK (color IN ('white', 'black', 'random')),
+    elo integer NOT NULL,
+    joined_at timestamptz NOT NULL DEFAULT now(),
+    touched_at timestamptz NOT NULL DEFAULT now(),
+    game_id bigint REFERENCES games(id)
+);
+
+CREATE INDEX IF NOT EXISTS lobby_queue_preset_idx ON lobby_queue (preset, rated, touched_at);
+
+CREATE TABLE IF NOT EXISTS game_messages (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    game_id bigint NOT NULL REFERENCES games(id),
+    sender_uid bigint NOT NULL REFERENCES players(uid),
+    body text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    CHECK (char_length(body) BETWEEN 1 AND 500)
+);
+
+CREATE INDEX IF NOT EXISTS game_messages_game_idx ON game_messages (game_id, id DESC);
+
+CREATE TABLE IF NOT EXISTS puzzle_attempts (
+    uid bigint NOT NULL REFERENCES players(uid),
+    puzzle_id text NOT NULL,
+    ply integer NOT NULL DEFAULT 0,
+    solved boolean NOT NULL DEFAULT false,
+    shown_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (uid, puzzle_id)
+);
+
+CREATE TABLE IF NOT EXISTS game_notifications (
+    game_id bigint NOT NULL REFERENCES games(id),
+    uid bigint NOT NULL REFERENCES players(uid),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    read_at timestamptz,
+    dm_finished_at timestamptz,
+    dm_lease timestamptz,
+    PRIMARY KEY (game_id, uid)
+);
+
+CREATE INDEX IF NOT EXISTS game_notifications_uid_idx ON game_notifications (uid, game_id DESC) WHERE read_at IS NULL;
+CREATE INDEX IF NOT EXISTS game_notifications_delivery_idx ON game_notifications (game_id) WHERE dm_finished_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS fair_play_reports (
+    game_id bigint NOT NULL REFERENCES games(id),
+    reporter_uid bigint NOT NULL REFERENCES players(uid),
+    player_uid bigint NOT NULL REFERENCES players(uid),
+    reason text NOT NULL CHECK (reason IN ('engine', 'assistance', 'manipulation', 'other')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (game_id, reporter_uid)
+);
+
+CREATE TABLE IF NOT EXISTS fair_play_checks (
+    game_id bigint PRIMARY KEY REFERENCES games(id),
+    progress jsonb NOT NULL DEFAULT '{"index":0,"white":[],"black":[]}',
+    completed_at timestamptz
+);
+
 CREATE TABLE IF NOT EXISTS game_requests (
     actor bigint NOT NULL REFERENCES players(uid),
     request_id text NOT NULL,

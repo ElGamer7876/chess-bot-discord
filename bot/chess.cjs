@@ -3,20 +3,31 @@ const {
 } = require('discord.js');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
+const { createHash } = require('node:crypto');
 
 const site = new URL(process.env.CHESS_WEB_URL || 'https://chess.bot.j8.cl');
 const idOption = command => command.addStringOption(option =>
     option.setName('id').setDescription('Game number').setRequired(true).setMaxLength(19));
+const paceOption = option => option.setName('pace').setDescription('Choose a time control')
+    .addChoices(...['Bullet', 'Blitz', 'Rapid', 'Daily'].map(name => ({ name, value: name.toLowerCase() })));
+const colorOption = option => option.setName('color').setDescription('Your color in a casual game')
+    .addChoices({ name: 'White', value: 'white' }, { name: 'Black', value: 'black' }, { name: 'Random', value: 'random' });
 const data = new SlashCommandBuilder()
     .setName('chess')
     .setDescription('Play and view chess games')
     .addSubcommand(command => command.setName('challenge').setDescription('Challenge another player')
         .addUserOption(option => option.setName('opponent').setDescription('Player to challenge').setRequired(true))
-        .addStringOption(option => option.setName('pace').setDescription('Choose a preset or use custom minutes and increment')
-            .addChoices(...['Bullet', 'Blitz', 'Rapid', 'Daily'].map(name => ({ name, value: name.toLowerCase() }))))
+        .addStringOption(paceOption)
         .addIntegerOption(option => option.setName('minutes').setDescription('Starting time per player in minutes').setMinValue(1).setMaxValue(180))
         .addIntegerOption(option => option.setName('increment').setDescription('Seconds added per move').setMinValue(0).setMaxValue(60))
-        .addBooleanOption(option => option.setName('rated').setDescription('Update each player’s Elo after the game')))
+        .addBooleanOption(option => option.setName('rated').setDescription('Update each player’s Elo after the game'))
+        .addStringOption(colorOption))
+    .addSubcommand(command => command.setName('bot').setDescription('Play against Stockfish 19')
+        .addStringOption(paceOption)
+        .addBooleanOption(option => option.setName('rated').setDescription('Update your Elo against a matched opponent'))
+        .addIntegerOption(option => option.setName('elo').setDescription('Custom Elo for a casual game').setMinValue(600).setMaxValue(3190))
+        .addStringOption(colorOption))
+    .addSubcommand(command => command.setName('puzzles').setDescription('Open a new chess puzzle on the web or in the Activity'))
     .addSubcommand(command => idOption(command.setName('move').setDescription('Play a move'))
         .addStringOption(option => option.setName('move').setDescription('Example: Nf3, g1f3, or a7a8q').setRequired(true).setMaxLength(30)))
     .addSubcommand(command => idOption(command.setName('position').setDescription('View the board and whose turn it is')))
@@ -24,6 +35,7 @@ const data = new SlashCommandBuilder()
     .addSubcommand(command => idOption(command.setName('decline').setDescription('Decline a challenge')))
     .addSubcommand(command => idOption(command.setName('draw').setDescription('Offer or accept a draw')))
     .addSubcommand(command => idOption(command.setName('claim').setDescription('Claim a draw by repetition or the fifty-move rule')))
+    .addSubcommand(command => idOption(command.setName('abort').setDescription('Abort before both players have moved')))
     .addSubcommand(command => idOption(command.setName('resign').setDescription('Resign from a game')))
     .addSubcommand(command => command.setName('profile').setDescription('Find your chess UID and ratings'))
     .addSubcommand(command => command.setName('status').setDescription('Check the service status'))
@@ -43,7 +55,7 @@ const data = new SlashCommandBuilder()
 
 const operations = {
     challenge: 'challenge', move: 'move', position: 'view', accept: 'accept',
-    decline: 'decline', draw: 'draw', claim: 'claim', resign: 'resign',
+    decline: 'decline', draw: 'draw', claim: 'claim', abort: 'abort', resign: 'resign',
 };
 const labels = { operational: 'Operational', unavailable: 'Offline', unknown: 'No signal' };
 const pieces = {
@@ -87,7 +99,7 @@ function renderGame(game) {
     }
     const turn = game.turn === 'w' ? game.white : game.black;
     let state = 'Challenge pending';
-    if (game.status === 'cancelled') state = 'Challenge canceled';
+    if (game.status === 'cancelled') state = game.reason === 'opening timeout' ? 'Aborted: an opening move was not played' : 'Game canceled';
     if (game.status === 'active') state = 'To move: ' + safeName(turn.name) +
         (game.history.length ? ' · Last move: ' + game.history.at(-1) : '');
     if (game.result) state = game.result + ' · ' + game.reason;
@@ -122,6 +134,7 @@ function configuredSecret() {
 
 function setup(secret = configuredSecret()) {
     let heartbeatInFlight = false;
+    let noticesInFlight = false;
 
     async function request(path, payload) {
         const headers = payload ? { 'Content-Type': 'application/json', Authorization: 'Bearer ' + secret } : {};
@@ -148,10 +161,43 @@ function setup(secret = configuredSecret()) {
         }
     }
 
+    async function notify(client) {
+        if (!secret || noticesInFlight) return;
+        noticesInFlight = true;
+        try {
+            const notices = await request('/api/bot/notifications', {});
+            for (const notice of notices) {
+                let disposition = 'done';
+                const { game, uid, discord_id: discordId, color, opponent } = notice;
+                try {
+                    const board = new ButtonBuilder().setLabel('Open board').setStyle(ButtonStyle.Link)
+                        .setURL(new URL('/games/' + game, site).href);
+                    await client.users.send(discordId, {
+                        content: 'Game #' + game + ' has started. You play ' + titleCase(color) + ' against ' + safeName(opponent) + '.',
+                        components: [new ActionRowBuilder().addComponents(board)], allowedMentions: noMentions,
+                        nonce: createHash('sha256').update(game + ':' + uid).digest('hex').slice(0, 24),
+                        enforceNonce: true,
+                    });
+                } catch (error) {
+                    if (![50007, 10013].includes(Number(error.code))) disposition = 'retry';
+                }
+                await request('/api/bot/notifications/finish', { game, uid, disposition }).catch(() => {});
+            }
+        } catch {
+            // Leave the outbox intact until the next poll.
+        } finally {
+            noticesInFlight = false;
+        }
+    }
+
     async function run(interaction) {
         const button = interaction.isButton();
         const command = button ? null : interaction.options.getSubcommand();
         const social = !button && interaction.options.getSubcommandGroup?.() === 'friends';
+        if (command === 'puzzles') {
+            await interaction.reply({ content: 'Open Puzzles: ' + new URL('/puzzles', site).href, flags: MessageFlags.Ephemeral });
+            return;
+        }
         if (command === 'open' && typeof interaction.launchActivity === 'function') {
             try {
                 await interaction.launchActivity();
@@ -199,6 +245,15 @@ function setup(secret = configuredSecret()) {
                 return await interaction.editReply('API: ' + labels[status.api] + '\nDatabase: ' +
                     labels[status.database] + '\nBot: ' + labels[status.bot] + '\n' + new URL('/status', site).href);
             }
+            if (command === 'bot') {
+                const game = await request('/api/bot/engine', {
+                    actor: actor(interaction.user), preset: interaction.options.getString('pace') ?? 'rapid',
+                    rated: interaction.options.getBoolean('rated') ?? true,
+                    color: interaction.options.getString('color') ?? 'random',
+                    customElo: interaction.options.getInteger('elo') ?? undefined,
+                });
+                return await interaction.editReply(renderGame(game));
+            }
             const [, action, buttonId] = button ? interaction.customId.split(':') : [];
             const payload = {
                 actor: actor(interaction.user), operation: button ? action : operations[command],
@@ -215,6 +270,7 @@ function setup(secret = configuredSecret()) {
                 Object.assign(payload, {
                     rival: actor(target), preset: preset ?? undefined, minutes: minutes ?? 10,
                     increment: increment ?? 5, rated: interaction.options.getBoolean('rated') ?? false,
+                    color: interaction.options.getString('color') ?? 'white',
                 });
             }
             if (command === 'move') payload.move = interaction.options.getString('move', true);
@@ -236,7 +292,7 @@ function setup(secret = configuredSecret()) {
         }
     }
 
-    return { data, run, heartbeat };
+    return { data, run, heartbeat, notify };
 }
 
 module.exports = { setup };

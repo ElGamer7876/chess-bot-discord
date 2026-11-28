@@ -7,9 +7,9 @@
     <title>Chess on Discord</title>
     <link rel="icon" type="image/png" href="/assets/chess-icon.png">
     <script src="/theme.js?v=3"></script>
-    <link rel="stylesheet" href="/styles.css?v=4">
+    <link rel="stylesheet" href="/styles.css?v=7">
     <link rel="stylesheet" href="/generated/board.css">
-    <script type="module" src="/app.js?v=4"></script>
+    <script type="module" src="/app.js?v=7"></script>
 </head>
 <body>
     <header class="top" id="top">
@@ -18,6 +18,8 @@
             <div class="nav-pages">
                 <a href="/#my-games" id="games-link">My games</a>
                 <a href="/#friends-panel" id="friends-link" hidden>Friends</a>
+                <a href="/puzzles">Puzzles</a>
+                <a href="/tv">TV</a>
                 <a href="/status">Status</a>
             </div>
             <div class="links">
@@ -36,13 +38,18 @@
             </div>
         </nav>
     </header>
+    <aside class="game-notice" id="game-notice" role="status" hidden>
+        <span id="game-notice-text"></span>
+        <a href="/" id="game-notice-link">Open game</a>
+        <button type="button" id="close-game-notice" aria-label="Dismiss game notification">×</button>
+    </aside>
     <main class="shell">
         <section id="home">
             <div class="lobby">
                 <section class="lobby-play lobby__app" aria-labelledby="play-title">
                     <h1 id="play-title" class="visually-hidden">Play chess</h1>
                     <div class="lobby-tabs" aria-label="Lobby views">
-                        <button type="button" data-lobby-view="open-challenge" aria-pressed="true">Quick challenge</button>
+                        <button type="button" data-lobby-view="open-challenge" aria-pressed="true">Quick pairing</button>
                         <button type="button" data-lobby-view="my-games" aria-pressed="false">My games</button>
                         <button type="button" data-lobby-view="daily-games" aria-pressed="false">Correspondence</button>
                     </div>
@@ -62,6 +69,14 @@
                     </div>
                     <section class="panel" id="my-games" hidden>
                         <h2 class="visually-hidden">My games</h2>
+                        <section id="continue-games" hidden>
+                            <h3>Continue playing</h3>
+                            <ul id="in-progress" class="plain"></ul>
+                        </section>
+                        <section id="pending-challenges" hidden>
+                            <h3>Pending challenges</h3>
+                            <ul id="challenges" class="plain"></ul>
+                        </section>
                         <ul id="recent" class="plain"><li>Sign in with Discord to see your games.</li></ul>
                     </section>
                     <section class="panel" id="daily-games" hidden>
@@ -70,6 +85,17 @@
                     </section>
                 </section>
                 <div class="lobby-actions lobby__table">
+                <section class="panel" id="queue-panel" hidden>
+                    <h2>Quick pairing</h2>
+                    <label for="queue-rated">Game type</label>
+                    <select id="queue-rated"><option value="rated">Rated</option><option value="casual">Casual</option></select>
+                    <div id="queue-color-field" hidden>
+                        <label for="queue-color">Play as</label>
+                        <select id="queue-color"><option value="random">Either color</option><option value="white">White</option><option value="black">Black</option></select>
+                    </div>
+                    <p id="queue-state" role="status">Choose a time control to find a player.</p>
+                    <button type="button" id="leave-queue" hidden>Cancel search</button>
+                </section>
                 <section class="panel" id="sign-in-panel">
                     <h2>Play with a friend</h2>
                     <p>Sign in to challenge a player or continue a Discord game.</p>
@@ -107,8 +133,32 @@
                         </div>
                         <label for="challenge-rated">Game type</label>
                         <select id="challenge-rated"><option value="casual">Casual</option><option value="rated">Rated</option></select>
+                        <div id="challenge-color-field">
+                            <label for="challenge-color">Play as</label>
+                            <select id="challenge-color"><option value="white">White</option><option value="black">Black</option><option value="random">Random</option></select>
+                        </div>
                         <button type="submit" class="icon-action"><svg class="action-icon" aria-hidden="true"><use href="/assets/actions.svg#challenge"/></svg>Send challenge</button>
                         <p class="error" id="challenge-error" role="alert"></p>
+                    </form>
+                </section>
+                <section class="panel" id="engine-panel" hidden>
+                    <h2>Play Stockfish 19</h2>
+                    <form id="engine-game">
+                        <label for="engine-pace">Time control</label>
+                        <select id="engine-pace"></select>
+                        <label for="engine-level">Opponent</label>
+                        <select id="engine-level"><option value="matched">Match my Elo</option><option value="custom">Custom Elo</option></select>
+                        <div id="engine-custom-field" hidden>
+                            <label for="engine-elo">Custom Elo · Casual</label>
+                            <input id="engine-elo" type="number" min="600" max="3190" value="1500" disabled required>
+                        </div>
+                        <label id="engine-rated-field"><input id="engine-rated" type="checkbox" checked> Rated</label>
+                        <div id="engine-color-field" hidden>
+                            <label for="engine-color">Play as</label>
+                            <select id="engine-color"><option value="random">Either color</option><option value="white">White</option><option value="black">Black</option></select>
+                        </div>
+                        <button type="submit">Start game</button>
+                        <p class="error" id="engine-error" role="alert"></p>
                     </form>
                 </section>
                 <section class="panel">
@@ -162,6 +212,8 @@
                     <h1 id="game-title">Game</h1>
                     <p id="game-control" class="game-control" hidden></p>
                     <p id="game-state" role="status"></p>
+                    <p id="opening-clock" hidden></p>
+                    <button type="button" id="premove-cancel" hidden>Cancel premove</button>
                     <form id="move-form" hidden>
                         <label for="move">Move</label>
                         <div class="form-row">
@@ -178,10 +230,37 @@
                         <button data-action="cancel" hidden>Cancel</button>
                         <button data-action="draw" hidden>Offer a draw</button>
                         <button data-action="claim" hidden>Claim a draw</button>
+                        <button data-action="abort" hidden>Abort</button>
                         <button data-action="resign" hidden>Resign</button>
                         <a id="download" hidden>Download PGN</a>
                     </div>
                     <p id="game-error" class="error" role="alert"></p>
+                    <div id="game-analysis" class="game-extra" hidden>
+                        <button type="button" id="analyze-position">Analyze position</button>
+                        <p id="analysis-result" role="status"></p>
+                    </div>
+                    <details id="fair-play-report" class="game-extra" hidden>
+                        <summary>Report a fair play concern</summary>
+                        <form id="fair-play-form">
+                            <label for="fair-play-reason">Reason</label>
+                            <select id="fair-play-reason">
+                                <option value="engine">Engine use</option><option value="assistance">Outside help</option>
+                                <option value="manipulation">Result manipulation</option><option value="other">Other</option>
+                            </select>
+                            <button type="submit">Send report</button>
+                            <p id="fair-play-feedback" role="status"></p>
+                        </form>
+                    </details>
+                    <section id="game-chat" class="game-extra" hidden aria-labelledby="game-chat-title">
+                        <h2 id="game-chat-title">Players’ chat</h2>
+                        <ul id="game-chat-log" class="plain" aria-live="polite"></ul>
+                        <form id="game-chat-form">
+                            <label for="chat-message" class="visually-hidden">Message to your opponent</label>
+                            <textarea id="chat-message" required rows="2" maxlength="500" placeholder="Message to your opponent"></textarea>
+                            <button type="submit">Send</button>
+                        </form>
+                        <p id="chat-feedback" class="error" role="status"></p>
+                    </section>
                     <a id="back-to-games" href="/#my-games">My games</a>
                 </section>
                 <section class="game-panel" id="game-panel" aria-label="Clocks and moves" hidden>
@@ -216,6 +295,60 @@
                 <div><dt>Discord bot</dt><dd id="bot-state">Checking</dd></div>
             </dl>
             <p id="last-bot"></p>
+        </section>
+        <section id="puzzles" class="puzzle-layout" hidden>
+            <div class="puzzle-board board-pair" id="puzzle-board-view" role="group" aria-label="Puzzle board" hidden>
+                <div class="lichess-board" id="puzzle-board"></div>
+                <div class="board board-green" id="puzzle-fallback"></div>
+            </div>
+            <section class="panel puzzle-controls">
+                <h1>Puzzles</h1>
+                <form id="puzzle-next" hidden>
+                    <label for="puzzle-difficulty">Difficulty</label>
+                    <select id="puzzle-difficulty"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select>
+                    <button type="submit">New puzzle</button>
+                </form>
+                <p id="puzzle-feedback" role="status">Sign in with Discord to solve puzzles.</p>
+                <form id="puzzle-move-form" hidden>
+                    <label for="puzzle-move">Your move</label>
+                    <input id="puzzle-move" maxlength="30" required autocomplete="off" placeholder="Nf3 or g1f3">
+                    <label for="puzzle-promotion">Promotion piece</label>
+                    <select id="puzzle-promotion"><option value="q">Queen</option><option value="r">Rook</option><option value="b">Bishop</option><option value="n">Knight</option></select>
+                    <button type="submit">Play move</button>
+                </form>
+            </section>
+        </section>
+        <section id="tv" class="tv-layout" hidden>
+            <aside class="panel tv-channel">
+                <h1>Chess TV</h1>
+                <label for="tv-mode">Time category</label>
+                <select id="tv-mode">
+                    <option value="all">All games</option><option value="bullet">Bullet</option>
+                    <option value="blitz">Blitz</option><option value="rapid">Rapid</option>
+                    <option value="classical">Classical</option><option value="daily">Daily</option>
+                </select>
+                <ul class="plain" id="tv-games" aria-label="Live games"></ul>
+                <p id="tv-status" role="status">Finding live games…</p>
+            </aside>
+            <div class="board-pair tv-board" id="tv-board-view" role="group" aria-label="Live chessboard" hidden>
+                <div class="lichess-board" id="tv-board"></div>
+                <div class="board board-green" id="tv-fallback"></div>
+            </div>
+            <section class="game-panel tv-score" id="tv-score" aria-label="Live game score" hidden>
+                <div class="player" id="tv-black">
+                    <div class="player-info"><strong class="player-name"></strong><span class="player-rating"></span></div>
+                    <span class="player-clock" aria-label="Black clock"></span>
+                </div>
+                <div class="move-panel">
+                    <h2>Moves</h2>
+                    <ol class="moves" id="tv-moves" aria-label="Move history"></ol>
+                    <a id="tv-open" class="tv-open" href="/">Open game</a>
+                </div>
+                <div class="player" id="tv-white">
+                    <div class="player-info"><strong class="player-name"></strong><span class="player-rating"></span></div>
+                    <span class="player-clock" aria-label="White clock"></span>
+                </div>
+            </section>
         </section>
         <section class="account-layout" id="player-profile" hidden>
             <aside class="panel profile-ratings" aria-labelledby="profile-ratings-title">
@@ -281,6 +414,7 @@
                             <select id="settings-pace" name="pace"></select>
                         </div>
                         <label class="settings-row"><span>Start challenges as rated</span><input type="checkbox" name="rated"></label>
+                        <label class="settings-row"><span>Enable premoves</span><input type="checkbox" name="premoves"></label>
                         <label class="settings-row"><span>Confirm before resigning</span><input type="checkbox" name="confirmResign"></label>
                     </fieldset>
                     <fieldset id="privacy-settings">
@@ -293,6 +427,7 @@
                         </div>
                         <label class="settings-row"><span>Appear in player search</span><input type="checkbox" name="discoverable"></label>
                         <label class="settings-row"><span>Accept incoming friend requests</span><input type="checkbox" name="friendRequests"></label>
+                        <label class="settings-row"><span>Send me a Discord DM when a game starts</span><input type="checkbox" name="discordNotices"></label>
                         <p class="settings-help">Players in your existing friendships can still find you.</p>
                     </fieldset>
                     <div class="settings-footer">

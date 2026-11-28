@@ -47,6 +47,47 @@ test('the challenged player accepts and both interfaces share history and clocks
     assert.match(view.pgn, /1\. e4 e5/);
 });
 
+test('a challenger assigned Black cannot accept their own challenge', () => {
+    const game = match();
+    game.state.challengerUid = '2';
+    assert.throws(() => play(game, '2', 'accept', null, 1000), /opponent/);
+    play(game, '1', 'accept', null, 1000);
+    assert.equal(snapshot(game, 1000).challengerUid, '2');
+    assert.equal(game.state.status, 'active');
+});
+
+test('both opening moves are free, then White’s clock runs', () => {
+    const game = match();
+    game.state.openingGraceMs = 20_000;
+    play(game, '2', 'accept', null, 1000);
+    assert.equal(snapshot(game, 2000).openingDeadline, 21000);
+    play(game, '1', 'move', 'e4', 5000);
+    const first = snapshot(game, 6000);
+    assert.equal(first.openingDeadline, 25000);
+    assert.equal(first.whiteMs, 300000);
+    assert.equal(first.blackMs, 300000);
+    play(game, '2', 'move', 'e5', 7000);
+    const next = snapshot(game, 8000);
+    assert.equal(next.openingDeadline, null);
+    assert.equal(next.turn, 'w');
+    assert.equal(next.whiteMs, 299000);
+    assert.equal(next.blackMs, 300000);
+});
+
+test('a missing opening move aborts without a result or rating change', () => {
+    const game = match();
+    game.state.openingGraceMs = 20_000;
+    game.state.rated = true;
+    play(game, '2', 'accept', null, 1000);
+    play(game, '1', 'move', 'e4', 5000);
+    expire(game.state, position(game.state), 25000);
+    const view = snapshot(game, 25000);
+    assert.equal(view.status, 'cancelled');
+    assert.equal(view.reason, 'opening timeout');
+    assert.equal(view.result, null);
+    assert.equal(view.ratings, null);
+});
+
 test('checkmate produces a stable result and PGN', () => {
     const game = match();
     play(game, '2', 'accept', null, 1000);

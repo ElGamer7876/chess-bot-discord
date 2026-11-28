@@ -42,7 +42,7 @@ function timeControl({ preset, minutes, increment, days }) {
     if (preset) ({ minutes, increment, days } = presets[preset]);
     if (days !== undefined) {
         if (!Number.isInteger(days) || days < 1 || days > 14) throw new GameError('Choose 1–14 days per move.');
-        return { category: 'daily', days };
+        return { category: 'daily', days, ...(preset ? { preset } : {}) };
     }
     if (!Number.isInteger(minutes) || minutes < 1 || minutes > 180 ||
         !Number.isInteger(increment) || increment < 0 || increment > 60) {
@@ -50,7 +50,7 @@ function timeControl({ preset, minutes, increment, days }) {
     }
     const estimate = minutes * 60 + 40 * increment;
     const category = estimate < 180 ? 'bullet' : estimate < 480 ? 'blitz' : estimate < 1500 ? 'rapid' : 'classical';
-    return { category, minutes, increment };
+    return { category, minutes, increment, ...(preset ? { preset } : {}) };
 }
 
 function newGame(minutes, increment, control = timeControl({ minutes, increment }), rated = false) {
@@ -95,16 +95,33 @@ function finish(state, result, reason) {
     Object.assign(state, { status: 'finished', result, reason: legacyReasons[reason] || reason, startedAt: null, drawOffer: null });
 }
 
+function startGame(state, now) {
+    Object.assign(state, { status: 'active', startedAt: now });
+    if (state.openingGraceMs) state.openingDeadline = now + state.openingGraceMs;
+}
+
 function clockKey(chess) {
     return chess.turn === 'white' ? 'whiteMs' : 'blackMs';
 }
 
 function remaining(state, chess, now) {
+    if (state.openingDeadline) return state[clockKey(chess)];
     return Math.max(0, state[clockKey(chess)] - Math.max(0, now - state.startedAt));
 }
 
 function expire(state, { chess }, now) {
-    if (state.status !== 'active' || remaining(state, chess, now) > 0) return;
+    if (state.status === 'pending' && state.challengeDeadline && now >= state.challengeDeadline) {
+        Object.assign(state, { status: 'cancelled', reason: 'challenge expired' });
+    }
+    if (state.status !== 'active') return;
+    if (state.openingDeadline) {
+        if (now >= state.openingDeadline) {
+            Object.assign(state, { status: 'cancelled', reason: 'opening timeout', startedAt: null, drawOffer: null });
+            delete state.openingDeadline;
+        }
+        return;
+    }
+    if (remaining(state, chess, now) > 0) return;
     state[clockKey(chess)] = 0;
     const draw = chess.hasInsufficientMaterial(opposite(chess.turn));
     finish(state, draw ? '1/2-1/2' : chess.turn === 'white' ? '0-1' : '1-0', 'tiempo');
@@ -126,25 +143,33 @@ function play(game, uid, operation, move, now) {
     if (['finished', 'cancelled'].includes(state.status)) return;
 
     if (state.status === 'pending') {
-        if (operation === 'accept' && !white) {
-            Object.assign(state, { status: 'active', startedAt: now });
+        const challenged = uid !== (state.challengerUid || game.white_uid);
+        if (operation === 'accept' && challenged) {
+            startGame(state, now);
             return;
         }
-        if (operation === 'cancel' || (operation === 'decline' && !white)) {
+        if (operation === 'cancel' || (operation === 'decline' && challenged)) {
             state.status = 'cancelled';
             return;
         }
         throw new GameError('The opponent still needs to accept the challenge.', 409);
     }
 
+    if (operation === 'abort' && state.openingDeadline) {
+        Object.assign(state, { status: 'cancelled', reason: 'opening abort', startedAt: null, drawOffer: null });
+        delete state.openingDeadline;
+        return;
+    }
     if (operation === 'resign') {
         state[clockKey(chess)] = remaining(state, chess, now);
+        delete state.openingDeadline;
         finish(state, white ? '0-1' : '1-0', 'rendición');
         return;
     }
     if (operation === 'draw') {
         if (state.drawOffer && state.drawOffer !== uid) {
             state[clockKey(chess)] = remaining(state, chess, now);
+            delete state.openingDeadline;
             finish(state, '1/2-1/2', 'acuerdo');
         } else {
             state.drawOffer = uid;
@@ -167,9 +192,15 @@ function play(game, uid, operation, move, now) {
     const notation = (move || '').replace(/[!?]+$/, '').replace(/^0-0(?:-0)?/, castle => castle.replaceAll('0', 'O'));
     const candidate = parseUci(notation.toLowerCase()) || parseSan(chess, notation);
     if (!candidate || !chess.isLegal(candidate)) throw new GameError('That move is illegal in this position.');
+    if (state.moveTimes) state.moveTimes.push(Math.max(0, now - state.startedAt));
     state.history.push(makeSanAndPlay(chess, normalizeMove(chess, candidate)));
     const repeated = recordPosition(chess, repetitions);
-    state[key] = state.control?.days ? state.control.days * 86_400_000 : left + state.incrementMs;
+    if (state.openingDeadline) {
+        if (state.history.length >= 2) delete state.openingDeadline;
+        else state.openingDeadline = now + state.openingGraceMs;
+    } else {
+        state[key] = state.control?.days ? state.control.days * 86_400_000 : left + state.incrementMs;
+    }
     state.startedAt = now;
     if (state.drawOffer !== uid) state.drawOffer = null;
     if (chess.isCheckmate()) finish(state, white ? '1-0' : '0-1', 'jaque mate');
@@ -194,10 +225,15 @@ function snapshot(game, now, current = position(game.state)) {
     extend(pgn.moves, state.history.map(san => ({ san })));
     const activeClock = state.status === 'active' ? clockKey(chess) : null;
     return {
-        id: game.id, white: { uid: game.white_uid, name: game.white_name, elo: state.ratings?.white.before ?? game.white_elo },
-        black: { uid: game.black_uid, name: game.black_name, elo: state.ratings?.black.before ?? game.black_elo },
+        id: game.id, white: { uid: game.white_uid, name: game.white_name, elo: state.ratings?.white.before ??
+            (state.engine?.uid === game.white_uid ? state.engine.elo : game.white_elo) },
+        black: { uid: game.black_uid, name: game.black_name, elo: state.ratings?.black.before ??
+            (state.engine?.uid === game.black_uid ? state.engine.elo : game.black_elo) },
         status: state.status, result: state.result, reason: legacyReasons[state.reason] || state.reason, drawOffer: state.drawOffer,
         control: state.control || null, rated: state.rated === true, ratings: state.ratings || null,
+        challengerUid: state.challengerUid || game.white_uid, engine: !!state.engine,
+        openingDeadline: state.openingDeadline || null,
+        challengeDeadline: state.status === 'pending' ? state.challengeDeadline || null : null,
         claim: state.status === 'active' ? drawClaim(current) : null,
         history: state.history, fen: makeFen(chess.toSetup()), lastMove: current.lastMove,
         turn: chess.turn === 'white' ? 'w' : 'b', serverTime: now,
@@ -207,4 +243,4 @@ function snapshot(game, now, current = position(game.state)) {
     };
 }
 
-export { GameError, newGame, timeControl, categories, presetNames, play, position, expire, snapshot };
+export { GameError, newGame, startGame, timeControl, categories, presetNames, play, position, expire, snapshot };

@@ -1,7 +1,8 @@
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
+const { randomInt } = require('node:crypto');
 const { Pool } = require('pg');
-const { GameError, newGame, timeControl, categories, presetNames, play, position, expire, snapshot } = require('./game.mjs');
+const { GameError, newGame, startGame, timeControl, categories, presetNames, play, position, expire, snapshot } = require('./game.mjs');
 
 const db = new Pool({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 5000 });
 db.on('error', error => console.error('PostgreSQL:', error.message));
@@ -67,7 +68,8 @@ function validId(id, label = 'a game number') {
 async function readGame(id, uid) {
     return transaction(async client => {
         const game = await getLocked(client, validId(id));
-        if (game.state.status === 'pending' && uid !== game.white_uid && uid !== game.black_uid) {
+        const privateChallenge = game.state.status === 'pending' || game.state.reason === 'challenge expired';
+        if (privateChallenge && uid !== game.white_uid && uid !== game.black_uid) {
             throw new GameError('Only the players in this challenge can view it.', 403);
         }
         const now = Date.now();
@@ -83,21 +85,56 @@ async function saveGame(client, game) {
     const { state } = game;
     if (state.rated && state.status === 'finished' && !state.ratings) {
         const { category } = state.control;
-        const ids = [game.white_uid, game.black_uid];
+        const ids = [game.white_uid, game.black_uid].filter(uid => uid !== state.engine?.uid);
         await client.query(`INSERT INTO player_ratings (uid, category)
             SELECT uid, $2 FROM unnest($1::bigint[]) AS uid ORDER BY uid ON CONFLICT DO NOTHING`, [ids, category]);
         const { rows } = await client.query(`SELECT uid, elo FROM player_ratings
             WHERE uid = ANY($1::bigint[]) AND category = $2 ORDER BY uid FOR UPDATE`, [ids, category]);
-        const white = rows.find(row => row.uid === game.white_uid).elo;
-        const black = rows.find(row => row.uid === game.black_uid).elo;
+        const white = rows.find(row => row.uid === game.white_uid)?.elo ?? state.engine.elo;
+        const black = rows.find(row => row.uid === game.black_uid)?.elo ?? state.engine.elo;
         const score = { '1-0': 1, '0-1': 0, '1/2-1/2': 0.5 }[state.result];
         const delta = Math.round(32 * (score - 1 / (1 + 10 ** ((black - white) / 400))));
         await client.query(`UPDATE player_ratings SET played = played + 1,
             elo = elo + CASE WHEN uid = $1 THEN $4::integer ELSE -$4::integer END
-            WHERE uid IN ($1, $2) AND category = $3`, [game.white_uid, game.black_uid, category, delta]);
-        state.ratings = { white: { before: white, after: white + delta }, black: { before: black, after: black - delta } };
+            WHERE uid IN ($1, $2) AND category = $3 AND uid = ANY($5::bigint[])`,
+            [game.white_uid, game.black_uid, category, delta, ids]);
+        state.ratings = {
+            white: { before: white, after: white + (ids.includes(game.white_uid) ? delta : 0) },
+            black: { before: black, after: black - (ids.includes(game.black_uid) ? delta : 0) },
+        };
     }
     await client.query('UPDATE games SET state = $2 WHERE id = $1', [game.id, game.state]);
+}
+
+function seatPlayers(first, second, rated, color = 'random') {
+    if (!['white', 'black', 'random'].includes(color)) throw new GameError('Choose a valid piece color.');
+    const firstIsWhite = rated || color === 'random' ? randomInt(2) === 0 : color === 'white';
+    return firstIsWhite ? [first, second] : [second, first];
+}
+
+async function createGame(client, first, second, control, options) {
+    const { rated, color, active, engine } = options;
+    const [white, black] = seatPlayers(first, second, rated, color);
+    const state = newGame(control.minutes, control.increment, control, rated);
+    state.openingGraceMs = control.days ? control.days * 86_400_000 :
+        { bullet: 20_000, blitz: 30_000, rapid: 45_000, classical: 60_000 }[control.category];
+    state.moveTimes = [];
+    if (active) startGame(state, Date.now());
+    else {
+        state.challengerUid = first;
+        state.challengeDeadline = Date.now() + (control.days ? 86_400_000 : 600_000);
+    }
+    if (engine) state.engine = engine;
+    const { rows } = await client.query('INSERT INTO games (white_uid, black_uid, state) VALUES ($1, $2, $3) RETURNING id',
+        [white, black, state]);
+    if (active) await recordStart(client, rows[0].id, [white, black]);
+    return getLocked(client, rows[0].id);
+}
+
+async function recordStart(client, game, players) {
+    await client.query(`INSERT INTO game_notifications (game_id, uid)
+        SELECT $1, uid FROM players WHERE uid = ANY($2::bigint[]) AND discord_id ~ '^[0-9]{16,22}$'
+        ON CONFLICT DO NOTHING`, [game, players]);
 }
 
 async function changeGame(actor, input, id) {
@@ -105,7 +142,7 @@ async function changeGame(actor, input, id) {
         throw new GameError('Invalid request ID.');
     }
     const operation = input.operation;
-    if (!['challenge', 'accept', 'decline', 'cancel', 'move', 'draw', 'claim', 'resign'].includes(operation)) {
+    if (!['challenge', 'accept', 'decline', 'cancel', 'move', 'draw', 'claim', 'abort', 'resign'].includes(operation)) {
         throw new GameError('Unknown action.');
     }
     return transaction(async client => {
@@ -116,7 +153,7 @@ async function changeGame(actor, input, id) {
             await client.query('SELECT pg_advisory_xact_lock(1, 0)');
             user = await player(client, actor);
             if (input.rivalUid !== undefined) {
-                const { rows } = await client.query("SELECT uid FROM players WHERE uid = $1 AND discord_id NOT LIKE 'deleted:%'",
+                const { rows } = await client.query("SELECT uid FROM players WHERE uid = $1 AND discord_id NOT LIKE 'deleted:%' AND discord_id NOT LIKE 'engine:%'",
                     [validId(input.rivalUid, 'a UID')]);
                 rival = rows[0];
                 if (!rival) throw new GameError('No player has that UID.', 404);
@@ -143,16 +180,18 @@ async function changeGame(actor, input, id) {
         if (operation === 'challenge') {
             if (input.rated !== undefined && typeof input.rated !== 'boolean') throw new GameError('Choose rated or casual.');
             const control = timeControl(input);
-            const created = await client.query('INSERT INTO games (white_uid, black_uid, state) VALUES ($1, $2, $3) RETURNING id',
-                [user.uid, rival.uid, newGame(control.minutes, control.increment, control, input.rated === true)]);
-            game = await getLocked(client, created.rows[0].id);
+            game = await createGame(client, user.uid, rival.uid, control, {
+                rated: input.rated === true, color: input.color ?? 'white',
+            });
         } else {
             game = await getLocked(client, validId(id));
             now = Date.now();
             const hasMove = typeof input.move === 'string' && input.move.trim() && input.move.length <= 30;
             if (operation === 'move' && !hasMove) throw new GameError('Enter a move.');
+            const wasPending = game.state.status === 'pending';
             play(game, user.uid, operation, hasMove ? input.move.trim() : null, now);
             await saveGame(client, game);
+            if (wasPending && game.state.status === 'active') await recordStart(client, game.id, [game.white_uid, game.black_uid]);
         }
         await client.query('INSERT INTO game_requests (actor, request_id, operation, game_id) VALUES ($1, $2, $3, $4)',
             [user.uid, input.requestId, operation, game.id]);
@@ -163,10 +202,12 @@ async function changeGame(actor, input, id) {
 async function recentGames(uid, publicOnly = false) {
     const { rows } = await db.query(`${gameQuery}
         WHERE (g.white_uid = $1 OR g.black_uid = $1)
-        AND (NOT $2::boolean OR g.state->>'status' IN ('active', 'finished')) ORDER BY g.id DESC LIMIT 25`, [uid, publicOnly]);
+        AND (NOT $2::boolean OR g.state->>'status' IN ('active', 'finished'))
+        ORDER BY (NOT $2::boolean AND g.state->>'status' IN ('active', 'pending')) DESC, g.id DESC LIMIT 25`, [uid, publicOnly]);
     return rows.map(game => ({
         id: game.id, white: game.white_name, black: game.black_name,
         status: game.state.status, result: game.state.result, control: game.state.control || null, rated: game.state.rated === true,
+        ...(game.state.status === 'pending' && game.state.challengeDeadline ? { challengeDeadline: game.state.challengeDeadline } : {}),
     }));
 }
 
@@ -184,7 +225,7 @@ const preferenceOptions = {
 const defaultPreferences = {
     theme: 'device', board: 'device', pace: 'rapid', visibility: 'public',
     coordinates: true, legalMoves: true, animation: true, rated: false,
-    discoverable: true, friendRequests: true, confirmResign: false,
+    discoverable: true, friendRequests: true, confirmResign: false, premoves: true, discordNotices: true,
 };
 
 async function accountSettings(uid) {
@@ -213,7 +254,7 @@ async function updateSettings(uid, input) {
 async function publicProfile(id, viewer) {
     const uid = validId(id, 'a UID');
     const { rows } = await db.query(`SELECT uid, name, bio, preferences->>'visibility' AS visibility
-        FROM players WHERE uid = $1 AND discord_id NOT LIKE 'deleted:%'`, [uid]);
+        FROM players WHERE uid = $1 AND discord_id NOT LIKE 'deleted:%' AND discord_id NOT LIKE 'engine:%'`, [uid]);
     const account = rows[0];
     if (!account) throw new GameError('Player not found.', 404);
     if (account.visibility === 'private' && viewer !== uid) throw new GameError('This player’s profile is private.', 403);
@@ -231,11 +272,13 @@ async function publicProfile(id, viewer) {
 }
 
 async function expireGames() {
-    const { rows } = await db.query(`SELECT id FROM games WHERE state->>'status' = 'active'
-        AND (state->>'startedAt')::bigint + ((CASE WHEN jsonb_array_length(state->'history') % 2 = 0
-            THEN state->>'whiteMs' ELSE state->>'blackMs' END))::bigint <= $1
+    const { rows } = await db.query(`SELECT id, white_uid FROM games WHERE
+        (state->>'status' = 'pending' AND (state->>'challengeDeadline')::bigint <= $1)
+        OR (state->>'status' = 'active' AND COALESCE((state->>'openingDeadline')::bigint, (state->>'startedAt')::bigint +
+            (CASE WHEN jsonb_array_length(state->'history') % 2 = 0
+            THEN state->>'whiteMs' ELSE state->>'blackMs' END)::bigint) <= $1)
         ORDER BY id LIMIT 50`, [Date.now()]);
-    for (const { id } of rows) await readGame(id);
+    for (const { id, white_uid } of rows) await readGame(id, white_uid);
 }
 
 const friendshipQuery = `SELECT p.uid, p.name, CASE WHEN f.accepted THEN 'friend'
@@ -255,7 +298,7 @@ async function findPlayers(uid, query) {
     if (search.length < 2 && !/^\d$/.test(search)) throw new GameError('Enter at least two letters or an exact UID.');
     const { rows } = await db.query(friendshipQuery + `
         LEFT JOIN friendships f ON f.first_uid = LEAST(p.uid, $1) AND f.second_uid = GREATEST(p.uid, $1)
-        WHERE p.uid <> $1 AND p.discord_id NOT LIKE 'deleted:%'
+        WHERE p.uid <> $1 AND p.discord_id NOT LIKE 'deleted:%' AND p.discord_id NOT LIKE 'engine:%'
             AND (p.preferences->>'discoverable' IS DISTINCT FROM 'false' OR f.accepted)
             AND (p.uid::text = $2 OR (length($2) >= 2 AND strpos(lower(p.name), lower($2)) > 0))
         ORDER BY (p.uid::text = $2) DESC, lower(p.name), p.uid LIMIT 20`, [uid, search]);
@@ -269,6 +312,7 @@ async function changeFriend(uid, target, operation) {
     const pair = BigInt(uid) < BigInt(target) ? [uid, target] : [target, uid];
     return transaction(async client => {
         const active = await client.query(`SELECT uid, preferences FROM players WHERE uid IN ($1, $2) AND discord_id NOT LIKE 'deleted:%'
+            AND discord_id NOT LIKE 'engine:%'
             ORDER BY uid FOR UPDATE`, pair);
         if (active.rowCount !== 2) throw new GameError('Player not found.', 404);
         if (operation === 'request') {
@@ -297,8 +341,14 @@ async function removeProfile(identity) {
         await client.query('DELETE FROM game_requests WHERE actor = $1', [identity.uid]);
         await client.query('DELETE FROM friendships WHERE first_uid = $1 OR second_uid = $1', [identity.uid]);
         await client.query('DELETE FROM sound_packs WHERE author_uid = $1', [identity.uid]);
+        await client.query('DELETE FROM lobby_queue WHERE uid = $1', [identity.uid]);
+        await client.query('DELETE FROM game_messages WHERE sender_uid = $1', [identity.uid]);
+        await client.query('DELETE FROM puzzle_attempts WHERE uid = $1', [identity.uid]);
+        await client.query('DELETE FROM game_notifications WHERE uid = $1', [identity.uid]);
+        await client.query('DELETE FROM fair_play_reports WHERE reporter_uid = $1 OR player_uid = $1', [identity.uid]);
     });
 }
 
 module.exports = { db, initialize, player, readGame, changeGame, recentGames, ratings, expireGames,
-    transaction, validId, accountSettings, updateSettings, publicProfile, friends, findPlayers, changeFriend, removeProfile };
+    transaction, validId, createGame, getLocked, saveGame, accountSettings, updateSettings, publicProfile,
+    friends, findPlayers, changeFriend, removeProfile };

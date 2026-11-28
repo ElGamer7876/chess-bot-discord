@@ -99,6 +99,12 @@ function localize(source) {
             '            });',
         ].join(newline));
     }
+    const heartbeat = '    setInterval(() => { void chess.heartbeat(client.isReady()); }, 30_000).unref();';
+    if (source.includes(heartbeat) && !source.includes('chess.notify(client)')) {
+        const newline = source.includes('\r\n') ? '\r\n' : '\n';
+        source = source.replace(heartbeat, heartbeat + newline +
+            '    setInterval(() => { if (client.isReady()) void chess.notify(client); }, 5000).unref();');
+    }
     return source;
 }
 

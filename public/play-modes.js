@@ -1,0 +1,286 @@
+const byId = id => document.getElementById(id);
+
+export function createPlayModes({ api, navigate, signedIn, gameState, boardLibrary, renderSquares, promotionMove }) {
+    const tiles = [...document.querySelectorAll('[data-pace]:not([data-pace=custom])')];
+    let inLobby = false;
+    let queueBusy = false;
+    let ready = false;
+    let currentGame;
+    let lastChat = '';
+    let lastChatPoll = 0;
+    let puzzle;
+    let puzzleBoard;
+    let puzzleSelection;
+    let puzzleBusy = false;
+
+    for (const tile of tiles) {
+        tile.removeAttribute('aria-pressed');
+        const count = document.createElement('small');
+        count.className = 'mode-count';
+        tile.append(count);
+    }
+
+    async function updateCounts() {
+        try {
+            const { modes, engine } = await api('/api/lobby');
+            ready = engine;
+            byId('engine-panel').hidden = !signedIn() || !ready;
+            for (const tile of tiles) {
+                const count = modes[tile.dataset.pace];
+                if (count) tile.querySelector('.mode-count').textContent = count.playing + ' playing | ' + count.waiting + ' waiting';
+            }
+        } catch {
+            for (const tile of tiles) tile.querySelector('.mode-count').textContent = '';
+        }
+    }
+
+    async function queue(action, preset) {
+        if (queueBusy || !signedIn()) return;
+        queueBusy = true;
+        try {
+            const result = await api('/api/lobby', {
+                action, preset, rated: byId('queue-rated').value === 'rated', color: byId('queue-color').value,
+            });
+            if (result.game) {
+                if (inLobby) {
+                    await api('/api/lobby', { action: 'ack', game: result.game }).catch(() => {});
+                    if (inLobby) navigate('/games/' + result.game);
+                }
+                return;
+            }
+            byId('leave-queue').hidden = !result.waiting;
+            byId('queue-state').textContent = result.waiting ? 'Waiting for an opponent…' : 'Choose a time control to find a player.';
+            for (const tile of tiles) tile.toggleAttribute('data-waiting', tile.dataset.pace === result.waiting);
+        } catch (error) {
+            byId('queue-state').textContent = error.message;
+        } finally {
+            queueBusy = false;
+        }
+    }
+
+    byId('queue-rated').addEventListener('change', () => {
+        byId('queue-color-field').hidden = byId('queue-rated').value === 'rated';
+    });
+    byId('leave-queue').addEventListener('click', () => queue('leave'));
+    setInterval(() => {
+        if (!inLobby || document.hidden) return;
+        updateCounts();
+        if (signedIn()) queue('poll');
+    }, 4000);
+
+    const engineModes = byId('engine-pace');
+    engineModes.replaceChildren(...Array.from(byId('challenge-pace').options)
+        .filter(option => option.value !== 'custom').map(option => option.cloneNode(true)));
+    const engineForm = byId('engine-game');
+    const syncEngine = () => {
+        const custom = byId('engine-level').value === 'custom';
+        byId('engine-custom-field').hidden = !custom;
+        byId('engine-elo').disabled = !custom;
+        byId('engine-rated-field').hidden = custom;
+        byId('engine-color-field').hidden = !custom && byId('engine-rated').checked;
+    };
+    engineForm.addEventListener('change', syncEngine);
+    engineForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (!ready) return;
+        const button = engineForm.querySelector('button[type=submit]');
+        const errorText = byId('engine-error');
+        button.disabled = true;
+        errorText.textContent = '';
+        try {
+            const custom = byId('engine-level').value === 'custom';
+            const config = {
+                preset: engineModes.value,
+                rated: !custom && byId('engine-rated').checked,
+                color: byId('engine-color').value,
+                customElo: custom ? byId('engine-elo').valueAsNumber : undefined,
+            };
+            const game = await api('/api/engine/game', config);
+            navigate('/games/' + game.id);
+        } catch (error) {
+            errorText.textContent = error.message;
+        } finally {
+            button.disabled = false;
+        }
+    });
+
+    function showChat(messages) {
+        const signature = messages.map(message => message.id).join(',');
+        if (signature === lastChat) return;
+        lastChat = signature;
+        const list = byId('game-chat-log');
+        list.replaceChildren(...messages.map(message => {
+            const row = document.createElement('li');
+            const author = document.createElement('strong');
+            const body = document.createElement('span');
+            author.textContent = message.name;
+            body.textContent = message.body;
+            row.append(author, body);
+            return row;
+        }));
+        list.scrollTop = list.scrollHeight;
+    }
+
+    function fetchChat(id) {
+        lastChatPoll = Date.now();
+        api('/api/games/' + id + '/chat').then(messages => {
+            if (id === currentGame) showChat(messages);
+        }).catch(() => {});
+    }
+
+    byId('game-chat-form').addEventListener('submit', async event => {
+        event.preventDefault();
+        const id = currentGame;
+        const input = byId('chat-message');
+        const button = event.currentTarget.querySelector('button');
+        button.disabled = true;
+        byId('chat-feedback').textContent = '';
+        try {
+            await api('/api/games/' + id + '/chat', { message: input.value });
+            if (currentGame === id) {
+                input.value = '';
+                fetchChat(id);
+            }
+        } catch (error) {
+            if (currentGame === id) byId('chat-feedback').textContent = error.message;
+        } finally {
+            button.disabled = false;
+        }
+    });
+
+    byId('analyze-position').addEventListener('click', async event => {
+        const { game, reviewPly } = gameState();
+        if (!game) return;
+        const button = event.currentTarget;
+        const result = byId('analysis-result');
+        const ply = reviewPly ?? game.history.length;
+        button.disabled = true;
+        result.textContent = 'Stockfish 19 is analyzing…';
+        try {
+            const response = await api('/api/games/' + game.id + '/analysis?ply=' + ply);
+            if (currentGame !== game.id) return;
+            if (response.terminal) {
+                result.textContent = 'This is the final position. Select an earlier move to analyze it.';
+            } else {
+                const score = response.evaluation;
+                const value = score && score.value * (response.turn === 'white' ? 1 : -1);
+                const evaluation = score?.type === 'mate' ? 'Mate ' + value :
+                    score ? (value >= 0 ? '+' : '') + (value / 100).toFixed(2) : 'Evaluation unavailable';
+                result.textContent = 'Ply ' + ply + ' · ' + evaluation + (response.move ? ' · Best move ' + response.move : '') +
+                    (score?.line.length ? ' · ' + score.line.join(' ') : '');
+            }
+        } catch (error) {
+            if (currentGame === game.id) result.textContent = error.message;
+        } finally {
+            button.disabled = false;
+        }
+    });
+
+    function playPuzzleSquares(from, to) {
+        tryPuzzleMove(promotionMove(puzzle.fen, from, to) ? from + to + byId('puzzle-promotion').value : from + to);
+    }
+
+    function renderPuzzle() {
+        byId('puzzle-board-view').hidden = !puzzle;
+        byId('puzzle-move-form').hidden = !puzzle || puzzle.solved;
+        if (!puzzle) return;
+        const select = (square, piece) => {
+            if (puzzle.solved || puzzleBusy) return;
+            const own = piece && (piece === piece.toUpperCase()) === (puzzle.color === 'white');
+            if (puzzleSelection && !own) {
+                const start = puzzleSelection;
+                puzzleSelection = undefined;
+                playPuzzleSquares(start, square);
+            } else {
+                puzzleSelection = own && puzzleSelection !== square ? square : undefined;
+                renderPuzzle();
+            }
+        };
+        renderSquares(byId('puzzle-fallback'), puzzle.fen, true, { color: puzzle.color, select, selected: puzzleSelection });
+        const pieces = boardLibrary();
+        if (!pieces) return;
+        const config = { fen: puzzle.fen, orientation: puzzle.color, ...pieces.boardSettings(puzzle.fen, !puzzle.solved),
+            premovable: { enabled: false }, drawable: { enabled: false } };
+        config.movable.events = { after: playPuzzleSquares };
+        if (puzzleBoard) puzzleBoard.set(config);
+        else puzzleBoard = pieces.Chessground(byId('puzzle-board'), config);
+    }
+
+    async function tryPuzzleMove(move) {
+        if (!puzzle || puzzle.solved || puzzleBusy) {
+            if (puzzleBoard && puzzle) puzzleBoard.set({ fen: puzzle.fen });
+            return;
+        }
+        puzzleBusy = true;
+        const message = byId('puzzle-feedback');
+        try {
+            puzzle = await api('/api/puzzles/' + puzzle.id + '/move', { move });
+            message.textContent = puzzle.solved ? 'Solved.' : puzzle.correct ? 'Correct. Find the next move.' : 'Try a different move.';
+            byId('puzzle-move').value = '';
+        } catch (error) {
+            message.textContent = error.message;
+        } finally {
+            puzzleBusy = false;
+            renderPuzzle();
+        }
+    }
+
+    byId('puzzle-next').addEventListener('submit', async event => {
+        event.preventDefault();
+        if (puzzleBusy) return;
+        puzzleBusy = true;
+        const button = event.currentTarget.querySelector('button');
+        button.disabled = true;
+        try {
+            ({ puzzle } = await api('/api/puzzles/next', { difficulty: byId('puzzle-difficulty').value }));
+            puzzleSelection = undefined;
+            byId('puzzle-feedback').textContent = puzzle ?
+                'Puzzle ' + puzzle.elo + ' · ' + (puzzle.color === 'white' ? 'White' : 'Black') + ' to move.' :
+                'You have seen every puzzle in this collection.';
+            renderPuzzle();
+        } catch (error) {
+            byId('puzzle-feedback').textContent = error.message;
+        } finally {
+            puzzleBusy = false;
+            button.disabled = false;
+        }
+    });
+    byId('puzzle-move-form').addEventListener('submit', event => {
+        event.preventDefault();
+        tryPuzzleMove(byId('puzzle-move').value);
+    });
+
+    return {
+        pick(preset) { if (preset !== 'custom') void queue('join', preset); },
+        onRoute({ lobby, gameId, puzzles }) {
+            const wasLobby = inLobby;
+            inLobby = lobby;
+            if (gameId !== currentGame) {
+                currentGame = gameId;
+                lastChat = '';
+                lastChatPoll = 0;
+                byId('game-chat-log').replaceChildren();
+                byId('chat-message').value = byId('chat-feedback').textContent = byId('analysis-result').textContent = '';
+                byId('game-chat').hidden = byId('game-analysis').hidden = true;
+            }
+            byId('queue-panel').hidden = !signedIn();
+            if (inLobby) {
+                byId('engine-panel').hidden = !signedIn() || !ready;
+                if (!wasLobby || !ready) updateCounts();
+                if (signedIn()) queue('poll');
+            }
+            if (puzzles) {
+                byId('puzzle-next').hidden = !signedIn();
+                if (signedIn() && !puzzle) byId('puzzle-feedback').textContent = 'Choose a difficulty and get a new puzzle.';
+                renderPuzzle();
+            }
+        },
+        onBoardReady() { if (!byId('puzzles').hidden) renderPuzzle(); },
+        onGame(game, participant) {
+            byId('game-analysis').hidden = !signedIn() || game.status !== 'finished';
+            const chat = participant && !game.engine && ['active', 'finished'].includes(game.status);
+            byId('game-chat').hidden = !chat;
+            if (chat && Date.now() - lastChatPoll > 3500) fetchChat(game.id);
+        },
+    };
+}

@@ -25,7 +25,7 @@ The default board uses [Chessground](https://github.com/lichess-org/chessground)
 
 Player UIDs and game numbers start at 1 and are shared by the bot, Activity, and website. PostgreSQL sequences may leave gaps after canceled transactions or concurrent requests.
 
-Use `/chess challenge` in Discord, or challenge a player by UID in the Activity or on the website. Pending challenges appear in **My games**. The opponent can accept on the board or with `/chess accept`. Existing links to games remain valid.
+Use `/chess challenge` in Discord, or challenge a player by UID in the Activity or on the website. Pending challenges and games you can continue appear in **My games**. The opponent can accept on the board or with `/chess accept`. New challenges expire after ten minutes, or one day for a Daily challenge. Existing links to games remain valid.
 
 Choose Bullet (1+0), Blitz (3+2), Rapid (10+5), Daily (one day for each move), or a custom live clock. Custom live clocks are classified using the [Lichess time-control thresholds](https://lichess.org/faq#time-controls). Rated games use Elo with an initial rating of 1500 and a K-factor of 32 in each time category. Casual games and games created before ratings were introduced do not affect Elo.
 
@@ -34,3 +34,15 @@ Find players by display name or UID under **Friends** or with `/chess friends se
 Player profiles show per-category Elo and recent games at `/players/<uid>`. Signed-in players can edit their bio, display and game preferences, profile visibility, search visibility, and friend request preferences under **Settings**.
 
 **Settings → Sounds** imports and builds `.pckchess` files, previews their clips, and can keep them on the current device or publish them to the community catalog. Version 1 is UTF-8 JSON with `format: "pckchess"`, `version: 1`, a name, a description, and a `sounds` map. The supported keys are `move`, `capture`, `check`, and `end`. Each value has a MIME `type` and base64 `data` for a WAV, Ogg, or MP3 clip up to 150 kB. The entire file is limited to 850 kB.
+
+**Quick pairing** matches players by time control and game type. Rated games assign colors at random. Casual players can request a color. Lobby counters count distinct human players in active games and current queue entries. In-game chat is shared only by the two players.
+
+Install the official [Stockfish 19](https://github.com/official-stockfish/Stockfish/releases/tag/sf_19) binary at `/srv/apps/chess-bot/engine/stockfish` or set `CHESS_ENGINE_PATH`. The matched opponent targets your current category Elo. Choose a custom strength for an unrated game. Stockfish analyzes reviewed positions after a game finishes. The engine is GPL-3.0; the corresponding source is available from its release.
+
+**Puzzles** starts with 1,000 distinct positions from the [Lichess Open Database](https://database.lichess.org/#puzzles), CC0. The application tracks previously served puzzles per account. When a player has seen the whole collection, it reports that the collection is complete.
+
+The two opening moves use separate deadlines before the main clocks begin. Missing one of these deadlines aborts the game without changing Elo. Players can queue one premove in the Activity or web board. A game-start notice appears in the web interface and is sent by Discord DM when the player allows it and Discord accepts delivery.
+
+Fair play reports can be filed by participants in human games. The service keeps private engine-agreement signals from completed rated games for review. Set `FAIR_PLAY_REVIEWERS` to the comma-separated Discord IDs of authorized reviewers to expose `/api/fair-play/review` to those accounts.
+
+**Chess TV** lists live human games between players with public profiles by time category. Anyone can follow the board, clocks, and move history. Spectators do not see the players’ chat.
