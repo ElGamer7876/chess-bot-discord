@@ -20,6 +20,8 @@ const data = new SlashCommandBuilder()
         .addStringOption(paceOption)
         .addIntegerOption(option => option.setName('minutes').setDescription('Starting time per player in minutes').setMinValue(1).setMaxValue(180))
         .addIntegerOption(option => option.setName('increment').setDescription('Seconds added per move').setMinValue(0).setMaxValue(60))
+        .addIntegerOption(option => option.setName('days').setDescription('Days per move for a custom Daily game').setMinValue(1).setMaxValue(14))
+        .addBooleanOption(option => option.setName('untimed').setDescription('Play a casual game without a clock'))
         .addBooleanOption(option => option.setName('rated').setDescription('Update each player’s Elo after the game'))
         .addStringOption(colorOption))
     .addSubcommand(command => command.setName('bot').setDescription('Play against Stockfish 19')
@@ -117,13 +119,14 @@ function renderGame(game) {
         const player = game[side];
         const after = game.ratings?.[side]?.after;
         const delta = after === undefined ? null : after - player.elo;
-        const elo = control && player.elo !== undefined ?
+        const elo = control && !control.untimed && player.elo !== undefined ?
             ' · ' + player.elo + (delta === null ? '' : ' → ' + after + ' (' + (delta >= 0 ? '+' : '') + delta + ')') : '';
-        return safeName(player.name) + ' (' + color + ')' + elo + ' · ' + clock(game[side + 'Ms'], control?.days);
+        const time = control?.untimed ? '' : ' · ' + clock(game[side + 'Ms'], control?.days);
+        return safeName(player.name) + ' (' + color + ')' + elo + time;
     };
     const content = [
         '**Game #' + game.id + '** · ' + state,
-        ...(control ? [titleCase(control.category) + ' · ' + (control.days ?
+        ...(control?.untimed ? ['No clock · Casual'] : control ? [titleCase(control.category) + ' · ' + (control.days ?
             control.days + 'd per move' : control.minutes + '+' + control.increment) + ' · ' + (game.rated ? 'Rated' : 'Casual')] : []),
         playerLine('white', 'White'),
         playerLine('black', 'Black'),
@@ -282,10 +285,14 @@ function setup(secret = configuredSecret()) {
                 const preset = interaction.options.getString('pace');
                 const minutes = interaction.options.getInteger('minutes');
                 const increment = interaction.options.getInteger('increment');
-                if (preset && (minutes !== null || increment !== null)) throw new Error('Choose a preset or enter a custom clock.');
+                const days = interaction.options.getInteger('days');
+                const untimed = interaction.options.getBoolean('untimed') === true;
+                const clockChoices = [!!preset, days !== null, untimed, minutes !== null || increment !== null];
+                if (clockChoices.filter(Boolean).length > 1) throw new Error('Choose one time control.');
+                const timing = untimed ? { untimed } : days !== null ? { days } :
+                    preset ? { preset } : { minutes: minutes ?? 10, increment: increment ?? 5 };
                 Object.assign(payload, {
-                    rival: actor(target), preset: preset ?? undefined, minutes: minutes ?? 10,
-                    increment: increment ?? 5, rated: interaction.options.getBoolean('rated') ?? false,
+                    ...timing, rival: actor(target), rated: interaction.options.getBoolean('rated') ?? false,
                     color: interaction.options.getString('color') ?? 'white',
                 });
             }

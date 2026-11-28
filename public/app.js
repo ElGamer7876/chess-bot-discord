@@ -18,7 +18,7 @@ const internalPath = path => {
     return pathname + (embedded ? location.search : '') + (fragment ? '#' + fragment : '');
 };
 const titleCase = word => word[0].toUpperCase() + word.slice(1);
-const controlLabel = control => titleCase(control.category) + ' · ' +
+const controlLabel = control => control.untimed ? 'No clock' : titleCase(control.category) + ' · ' +
     (control.days ? control.days + (control.days === 1 ? ' day' : ' days') + ' per move' : control.minutes + '+' + control.increment);
 let auth = null;
 let profile = null;
@@ -44,6 +44,7 @@ let playModes;
 let tv;
 let premove;
 let noticeBusy = false;
+let challengeConfigured = false;
 
 async function api(path, body) {
     const headers = {};
@@ -239,9 +240,11 @@ function updateClocks() {
         const left = game[side + 'Ms'] - (running ? performance.now() - fetchedAt : 0);
         const player = byId(side);
         const display = player.querySelector('.player-clock');
+        display.hidden = !!game.control?.untimed;
+        player.dataset.turn = running;
+        if (display.hidden) continue;
         const text = clock(left, game.control?.days);
         if (display.textContent !== text) display.textContent = text;
-        player.dataset.turn = running;
     }
 }
 
@@ -303,11 +306,12 @@ function showGame(data) {
         byId(side).querySelector('.player-name').textContent = data[side].name;
         const rating = data.ratings?.[side];
         const delta = rating ? rating.after - rating.before : 0;
-        byId(side).querySelector('.player-rating').textContent = !data.control || data[side].elo === undefined ?
+        byId(side).querySelector('.player-rating').textContent = !data.control || data.control.untimed || data[side].elo === undefined ?
             '' : rating ? rating.before + ' → ' + rating.after + ' (' + (delta >= 0 ? '+' : '') + delta + ')' : data[side].elo;
     }
     const rivalOffer = data.drawOffer && profile && data.drawOffer !== profile.uid;
     const active = data.status === 'active';
+    const canAbort = data.openingDeadline || data.control?.untimed && data.history.length < 2;
     const pending = data.status === 'pending';
     const participant = profile && [data.white.uid, data.black.uid].includes(profile.uid);
     const challenger = profile?.uid === data.challengerUid;
@@ -323,8 +327,8 @@ function showGame(data) {
         const action = button.dataset.action;
         button.hidden = !participant || !(pending ? (action === 'cancel' ? challenger :
             ['accept', 'decline'].includes(action) && !challenger) :
-            (active && (action === 'draw' || action === 'resign' && !data.openingDeadline ||
-                action === 'abort' && data.openingDeadline || action === 'claim' && data.claim && canMove() ||
+            (active && (action === 'draw' || action === 'resign' && !canAbort ||
+                action === 'abort' && canAbort || action === 'claim' && data.claim && canMove() ||
                 action === 'reject_draw' && rivalOffer)) ||
             (action === 'rematch' && data.status === 'finished' && data.control && !data.engine));
         button.disabled = sending;
@@ -530,13 +534,23 @@ function choosePace(value) {
     const custom = value === 'custom';
     byId('custom-clock').hidden = !custom;
     byId('challenge-minutes').disabled = byId('challenge-increment').disabled = !custom;
+    const daily = value === 'custom-daily';
+    byId('custom-daily-clock').hidden = byId('challenge-days').disabled = !daily;
+    const rated = byId('challenge-rated');
+    rated.disabled = value === 'untimed';
+    if (rated.disabled) rated.value = 'casual';
+    byId('challenge-color-field').hidden = rated.value === 'rated';
 }
 
 function allowChallenges() {
     byId('challenge-panel').hidden = false;
     byId('sign-in-panel').hidden = true;
-    byId('challenge-pace').addEventListener('change', event => choosePace(event.target.value));
+    byId('challenge-pace').addEventListener('change', event => {
+        challengeConfigured = true;
+        choosePace(event.target.value);
+    });
     byId('challenge-rated').addEventListener('change', () => {
+        challengeConfigured = true;
         byId('challenge-color-field').hidden = byId('challenge-rated').value === 'rated';
     });
     choosePace(byId('challenge-pace').value);
@@ -555,6 +569,8 @@ function allowChallenges() {
         if (pace === 'custom') Object.assign(request, {
             minutes: byId('challenge-minutes').valueAsNumber, increment: byId('challenge-increment').valueAsNumber,
         });
+        else if (pace === 'custom-daily') request.days = byId('challenge-days').valueAsNumber;
+        else if (pace === 'untimed') request.untimed = true;
         else request.preset = pace;
         try {
             let created;
@@ -677,9 +693,10 @@ function applyAccount(data) {
     const { preferences } = data;
     document.documentElement.dataset.coordinates = preferences.coordinates ? 'on' : 'off';
     window.dispatchEvent(new CustomEvent('chess:display', { detail: preferences }));
-    choosePace(preferences.pace);
-    byId('challenge-rated').value = preferences.rated ? 'rated' : 'casual';
-    byId('challenge-color-field').hidden = preferences.rated;
+    if (!challengeConfigured) {
+        byId('challenge-rated').value = preferences.rated ? 'rated' : 'casual';
+        choosePace(preferences.pace);
+    }
     if (game) {
         boardKey = '';
         showGame(game);
@@ -712,7 +729,7 @@ function fillSettings(data) {
 function setupSettings() {
     const form = byId('settings-form');
     byId('settings-pace').replaceChildren(...Array.from(byId('challenge-pace').options)
-        .filter(option => option.value !== 'custom').map(option => option.cloneNode(true)));
+        .filter(option => !['custom', 'custom-daily', 'untimed'].includes(option.value)).map(option => option.cloneNode(true)));
     form.addEventListener('submit', async event => {
         event.preventDefault();
         if (!account) return;
@@ -981,6 +998,7 @@ async function initialize() {
             const preset = button.dataset.pace;
             if (profile && preset !== 'custom') playModes?.pick(preset);
             else if (profile) {
+                challengeConfigured = true;
                 choosePace('custom');
                 byId('challenge-minutes').focus();
             } else if (!embedded) byId('login').focus();
@@ -1021,7 +1039,7 @@ async function initialize() {
         tv = createTv({ api, clock, boardLibrary: () => boardLibrary, renderSquares: board, internalPath, controlLabel });
         tv.setActive(tvPath.test(location.pathname));
     }).catch(() => { byId('tv-status').textContent = 'Chess TV could not load. Reload and try again.'; });
-    import('/play-modes.js?v=1').then(({ createPlayModes }) => {
+    import('/play-modes.js?v=2').then(({ createPlayModes }) => {
         playModes = createPlayModes({
             api, navigate, signedIn: () => !!profile, gameState: () => ({ game, reviewPly }),
             boardLibrary: () => boardLibrary, renderSquares: board, promotionMove,
@@ -1029,7 +1047,7 @@ async function initialize() {
         applyRoute();
         if (game) showGame(game);
     }).catch(() => { byId('queue-state').textContent = 'Could not load quick pairing. Reload and try again.'; });
-    import('/sounds.js?v=1').then(({ createSounds }) => {
+    import('/sounds.js?v=2').then(({ createSounds }) => {
         sounds = createSounds({ api, getToken: () => auth, isSignedIn: () => !!profile, embedded });
         if (settingsPath.test(location.pathname)) sounds.activatePanel();
     }).catch(() => {

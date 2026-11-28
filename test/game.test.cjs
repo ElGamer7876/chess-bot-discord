@@ -30,6 +30,26 @@ test('daily games give each player a fresh deadline on every turn', () => {
     assert.match(snapshot(restored, 3 * day).pgn, /TimeControl "1\/86400"/);
 });
 
+test('untimed games keep legal turns and PGN without an expiration or time balance', () => {
+    const game = match();
+    assert.throws(() => timeControl({ untimed: true, days: 3 }), /either/);
+    assert.deepEqual(timeControl({ days: 14 }), { category: 'daily', days: 14 });
+    assert.throws(() => timeControl({ days: 15 }), /1–14/);
+    game.state = newGame(undefined, undefined, timeControl({ untimed: true }));
+    play(game, '2', 'accept', null, 1000);
+    const later = 86_400_000 * 90;
+    expire(game.state, position(game.state), later);
+    assert.equal(game.state.status, 'active');
+    play(game, '1', 'move', 'e4', later);
+    assert.throws(() => play(game, '1', 'move', 'e5', later + 1000), /turn/);
+    play(game, '2', 'move', 'e5', later + 2000);
+    const data = snapshot(game, later * 2);
+    assert.equal(data.whiteMs, null);
+    assert.equal(data.blackMs, null);
+    assert.equal(data.openingDeadline, null);
+    assert.match(data.pgn, /TimeControl "-"/);
+});
+
 test('the challenged player accepts and both interfaces share history and clocks', () => {
     const game = match();
     assert.throws(() => play(game, '1', 'accept', null, 1000), /opponent/);

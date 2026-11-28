@@ -70,7 +70,7 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
 
     const engineModes = byId('engine-pace');
     engineModes.replaceChildren(...Array.from(byId('challenge-pace').options)
-        .filter(option => option.value !== 'custom').map(option => option.cloneNode(true)));
+        .filter(option => !['custom', 'custom-daily', 'untimed'].includes(option.value)).map(option => option.cloneNode(true)));
     const engineForm = byId('engine-game');
     const syncEngine = () => {
         const custom = byId('engine-level').value === 'custom';

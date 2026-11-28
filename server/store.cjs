@@ -114,15 +114,18 @@ function seatPlayers(first, second, rated, color = 'random') {
 
 async function createGame(client, first, second, control, options) {
     const { rated, color, active, engine } = options;
+    if (rated && control.untimed) throw new GameError('Untimed games are casual.');
     const [white, black] = seatPlayers(first, second, rated, color);
     const state = newGame(control.minutes, control.increment, control, rated);
-    state.openingGraceMs = control.days ? control.days * 86_400_000 :
-        { bullet: 20_000, blitz: 30_000, rapid: 45_000, classical: 60_000 }[control.category];
+    if (!control.untimed) {
+        state.openingGraceMs = control.days ? control.days * 86_400_000 :
+            { bullet: 20_000, blitz: 30_000, rapid: 45_000, classical: 60_000 }[control.category];
+    }
     state.moveTimes = [];
     if (active) startGame(state, Date.now());
     else {
         state.challengerUid = first;
-        state.challengeDeadline = Date.now() + (control.days ? 86_400_000 : 600_000);
+        state.challengeDeadline = Date.now() + (control.days || control.untimed ? 86_400_000 : 600_000);
     }
     if (engine) state.engine = engine;
     const { rows } = await client.query('INSERT INTO games (white_uid, black_uid, state) VALUES ($1, $2, $3) RETURNING id',

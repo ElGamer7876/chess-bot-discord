@@ -10,6 +10,7 @@ async function liveGames(category = 'all') {
         LEFT JOIN player_ratings wr ON wr.uid = w.uid AND wr.category = g.state->'control'->>'category'
         LEFT JOIN player_ratings br ON br.uid = b.uid AND br.category = g.state->'control'->>'category'
         WHERE g.state->>'status' = 'active' AND NOT (g.state ? 'engine')
+            AND g.state->'control'->>'untimed' IS DISTINCT FROM 'true'
             AND w.preferences->>'visibility' IS DISTINCT FROM 'private'
             AND b.preferences->>'visibility' IS DISTINCT FROM 'private'
             AND ($1 = 'all' OR g.state->'control'->>'category' = $1)

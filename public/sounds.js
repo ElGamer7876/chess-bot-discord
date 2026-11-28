@@ -3,6 +3,12 @@ import { SOUND_PACK_TYPE, MAX_PACK_BYTES, MAX_CLIP_BYTES, soundEvents, audioMime
 
 const node = id => document.getElementById(id);
 const defaultVolume = 65;
+const classicTones = {
+    move: [[270, 170, 0, 0.075]],
+    capture: [[320, 140, 0, 0.095], [190, 125, 0.05, 0.08]],
+    check: [[420, 330, 0, 0.1], [575, 510, 0.08, 0.12]],
+    end: [[460, 430, 0, 0.12], [350, 325, 0.1, 0.12], [255, 245, 0.2, 0.2]],
+};
 
 function openLibrary() {
     return new Promise((resolve, reject) => {
@@ -30,6 +36,8 @@ async function soundPreference(value) {
 
 export function createSounds({ api, getToken, isSignedIn, embedded }) {
     let active = null;
+    let mode = 'classic';
+    let selectionChanged = false;
     let candidate = null;
     let candidateCanPublish = false;
     let volume = defaultVolume;
@@ -46,8 +54,10 @@ export function createSounds({ api, getToken, isSignedIn, embedded }) {
     }
 
     function updateSelection() {
-        node('active-sounds').textContent = active ? active.name + ' · On this device' : 'Sounds are off.';
-        node('clear-sounds').hidden = !active;
+        node('active-sounds').textContent = mode === 'classic' ? 'Classic sounds' :
+            mode === 'pack' ? active.name + ' · On this device' : 'Sounds are off.';
+        node('classic-sounds').hidden = mode === 'classic';
+        node('clear-sounds').hidden = node('preview-active-sounds').hidden = mode === 'muted';
         node('sound-volume').value = volume;
     }
 
@@ -56,12 +66,15 @@ export function createSounds({ api, getToken, isSignedIn, embedded }) {
         return audio;
     }
 
-    async function playClip(clip, preview = false) {
+    async function audioForPlayback(preview) {
         const context = getAudio();
-        if (context.state === 'suspended') {
-            if (!preview) return;
-            await context.resume();
-        }
+        if (context.state !== 'running' && preview) await context.resume();
+        return context.state === 'running' ? context : null;
+    }
+
+    async function playClip(clip, preview = false) {
+        const context = await audioForPlayback(preview);
+        if (!context) return;
         let buffer = decoded.get(clip);
         if (!buffer) {
             buffer = await context.decodeAudioData(decodeClip(clip.data).buffer);
@@ -75,16 +88,44 @@ export function createSounds({ api, getToken, isSignedIn, embedded }) {
         source.start();
     }
 
-    function unlock() {
-        if (active && typeof AudioContext === 'function') getAudio().resume().catch(() => {});
+    async function playClassic(event, preview) {
+        const context = await audioForPlayback(preview);
+        if (!context || !volume) return;
+        for (const [pitch, tail, offset, length] of classicTones[event] ?? classicTones.move) {
+            const start = context.currentTime + offset;
+            const oscillator = context.createOscillator();
+            const level = context.createGain();
+            oscillator.type = 'triangle';
+            oscillator.frequency.setValueAtTime(pitch, start);
+            oscillator.frequency.exponentialRampToValueAtTime(tail, start + length);
+            level.gain.setValueAtTime(0, start);
+            level.gain.linearRampToValueAtTime(volume / 700, start + 0.008);
+            level.gain.linearRampToValueAtTime(0, start + length);
+            oscillator.connect(level).connect(context.destination);
+            oscillator.start(start);
+            oscillator.stop(start + length);
+        }
     }
 
-    async function changeActive(pack, message) {
+    function play(event, preview = false) {
+        if (!volume || mode === 'muted') return Promise.resolve();
+        if (mode === 'classic') return playClassic(event, preview);
+        const clip = active.sounds[event] ?? active.sounds.move;
+        return clip ? playClip(clip, preview) : Promise.resolve();
+    }
+
+    function unlock() {
+        if (mode !== 'muted' && typeof AudioContext === 'function') getAudio().resume().catch(() => {});
+    }
+
+    async function changeActive(nextMode, pack, message) {
+        selectionChanged = true;
+        mode = nextMode;
         active = pack;
         decoded = new WeakMap();
         updateSelection();
         try {
-            await soundPreference({ pack, volume });
+            await soundPreference({ mode, pack, volume });
             notice(message);
         } catch {
             notice('Local storage is unavailable. This sound choice will last for this tab.');
@@ -278,13 +319,23 @@ export function createSounds({ api, getToken, isSignedIn, embedded }) {
     });
     node('use-sounds').addEventListener('click', () => {
         if (!candidate) return;
-        changeActive(candidate, 'Sound pack saved on this device.');
+        changeActive('pack', candidate, 'Sound pack saved on this device.');
         unlock();
     });
-    node('clear-sounds').addEventListener('click', () => changeActive(null, 'Sounds are off.'));
-    node('sound-volume').addEventListener('input', event => { volume = Number(event.target.value); });
+    node('classic-sounds').addEventListener('click', () => {
+        changeActive('classic', null, 'Classic sounds enabled.');
+        unlock();
+    });
+    node('preview-active-sounds').addEventListener('click', () => {
+        void play('move', true).catch(() => notice('This browser could not play the selected sound.'));
+    });
+    node('clear-sounds').addEventListener('click', () => changeActive('muted', null, 'Sounds are off.'));
+    node('sound-volume').addEventListener('input', event => {
+        selectionChanged = true;
+        volume = Number(event.target.value);
+    });
     node('sound-volume').addEventListener('change', () => {
-        soundPreference({ pack: active, volume }).catch(() => notice('Volume saved for this tab.'));
+        soundPreference({ mode, pack: active, volume }).catch(() => notice('Volume saved for this tab.'));
     });
     node('publish-sounds').addEventListener('click', async event => {
         if (!candidate || !candidateCanPublish || !isSignedIn()) return;
@@ -310,17 +361,16 @@ export function createSounds({ api, getToken, isSignedIn, embedded }) {
     document.addEventListener('pointerdown', unlock, { passive: true });
     document.addEventListener('keydown', unlock);
     soundPreference().then(value => {
-        if (!value) return;
-        active = value.pack && validatePack(value.pack);
+        if (!value || selectionChanged) return;
+        active = value.pack ? validatePack(value.pack) : null;
+        mode = active ? 'pack' : value.mode === 'classic' ? 'classic' : 'muted';
         volume = value.volume ?? defaultVolume;
         updateSelection();
     }).catch(() => {});
     return {
         activatePanel,
         play(event) {
-            if (!active) return;
-            const clip = active.sounds[event] ?? active.sounds.move;
-            if (clip) void playClip(clip).catch(() => {});
+            void play(event).catch(() => {});
         },
     };
 }

@@ -9,7 +9,7 @@
     <script src="/theme.js?v=3"></script>
     <link rel="stylesheet" href="/styles.css?v=8">
     <link rel="stylesheet" href="/generated/board.css">
-    <script type="module" src="/app.js?v=9"></script>
+    <script type="module" src="/app.js?v=10"></script>
 </head>
 <body>
     <header class="top" id="top">
@@ -123,6 +123,8 @@
                             <option value="30+20">Classical · 30+20</option>
                             <option value="daily">Daily · 1 day per move</option>
                             <option value="custom">Custom live clock</option>
+                            <option value="custom-daily">Custom Daily clock</option>
+                            <option value="untimed">No clock</option>
                         </select>
                         <div class="form-row challenge-clock" id="custom-clock" hidden>
                             <label for="challenge-minutes">Minutes per player
@@ -130,6 +132,11 @@
                             </label>
                             <label for="challenge-increment">Increment in seconds
                                 <input id="challenge-increment" type="number" min="0" max="60" value="5" required>
+                            </label>
+                        </div>
+                        <div id="custom-daily-clock" hidden>
+                            <label for="challenge-days">Days per move
+                                <input id="challenge-days" type="number" min="1" max="14" value="3" required disabled>
                             </label>
                         </div>
                         <label for="challenge-rated">Game type</label>
@@ -455,8 +462,10 @@
                 <section id="sound-settings" class="sound-settings" aria-labelledby="sound-title">
                     <h2 id="sound-title">Sounds</h2>
                     <div class="settings-row">
-                        <p id="active-sounds">Sounds are off.</p>
-                        <button type="button" id="clear-sounds" hidden>Turn off</button>
+                        <p id="active-sounds">Classic sounds</p>
+                        <button type="button" id="classic-sounds" hidden>Use classic sounds</button>
+                        <button type="button" id="preview-active-sounds">Preview</button>
+                        <button type="button" id="clear-sounds">Mute</button>
                     </div>
                     <label class="settings-row"><span>Volume</span><input type="range" id="sound-volume" min="0" max="100" value="65"></label>
                     <label for="sound-import">Open a .pckchess file</label>

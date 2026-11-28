@@ -237,8 +237,8 @@ app.post('/api/games', asyncRoute(async (req, res) => {
     if (!req.is('application/json') || typeof req.body?.rivalUid !== 'string') {
         throw new GameError('Enter your opponent’s UID.');
     }
-    const { rivalUid, minutes, increment, days, preset, rated, color, requestId } = req.body;
-    res.status(201).json(await changeGame(user, { operation: 'challenge', rivalUid, minutes, increment, days, preset, rated, color, requestId }));
+    const { rivalUid, minutes, increment, days, untimed, preset, rated, color, requestId } = req.body;
+    res.status(201).json(await changeGame(user, { operation: 'challenge', rivalUid, minutes, increment, days, untimed, preset, rated, color, requestId }));
 }));
 app.get('/api/games/:id/chat', asyncRoute(async (req, res) => res.json(await readChat(req.params.id, (await requireSession(req)).uid))));
 app.post('/api/games/:id/chat', asyncRoute(async (req, res) => {

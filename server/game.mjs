@@ -35,7 +35,12 @@ const presets = {
 const categories = ['bullet', 'blitz', 'rapid', 'classical', 'daily'];
 const presetNames = Object.keys(presets);
 
-function timeControl({ preset, minutes, increment, days }) {
+function timeControl({ preset, minutes, increment, days, untimed }) {
+    if (untimed !== undefined && typeof untimed !== 'boolean') throw new GameError('Choose a valid time control.');
+    if (untimed) {
+        if ([preset, minutes, increment, days].some(value => value !== undefined)) throw new GameError('Choose either an untimed game or a clock.');
+        return { untimed: true };
+    }
     if (preset !== undefined && !Object.hasOwn(presets, preset)) {
         throw new GameError('Choose a valid time control.');
     }
@@ -54,7 +59,7 @@ function timeControl({ preset, minutes, increment, days }) {
 }
 
 function newGame(minutes, increment, control = timeControl({ minutes, increment }), rated = false) {
-    const ms = control.days ? control.days * 86_400_000 : control.minutes * 60_000;
+    const ms = control.untimed ? null : control.days ? control.days * 86_400_000 : control.minutes * 60_000;
     return {
         status: 'pending', history: [], whiteMs: ms, blackMs: ms,
         incrementMs: (control.increment || 0) * 1000, startedAt: null, result: null,
@@ -105,6 +110,7 @@ function clockKey(chess) {
 }
 
 function remaining(state, chess, now) {
+    if (state.control?.untimed) return null;
     if (state.openingDeadline) return state[clockKey(chess)];
     return Math.max(0, state[clockKey(chess)] - Math.max(0, now - state.startedAt));
 }
@@ -113,7 +119,7 @@ function expire(state, { chess }, now) {
     if (state.status === 'pending' && state.challengeDeadline && now >= state.challengeDeadline) {
         Object.assign(state, { status: 'cancelled', reason: 'challenge expired' });
     }
-    if (state.status !== 'active') return;
+    if (state.status !== 'active' || state.control?.untimed) return;
     if (state.openingDeadline) {
         if (now >= state.openingDeadline) {
             Object.assign(state, { status: 'cancelled', reason: 'opening timeout', startedAt: null, drawOffer: null });
@@ -155,7 +161,7 @@ function play(game, uid, operation, move, now) {
         throw new GameError('The opponent still needs to accept the challenge.', 409);
     }
 
-    if (operation === 'abort' && state.openingDeadline) {
+    if (operation === 'abort' && (state.openingDeadline || state.control?.untimed && state.history.length < 2)) {
         Object.assign(state, { status: 'cancelled', reason: 'opening abort', startedAt: null, drawOffer: null });
         delete state.openingDeadline;
         return;
@@ -204,7 +210,7 @@ function play(game, uid, operation, move, now) {
         if (state.history.length >= 2) delete state.openingDeadline;
         else state.openingDeadline = now + state.openingGraceMs;
     } else {
-        state[key] = state.control?.days ? state.control.days * 86_400_000 : left + state.incrementMs;
+        if (!state.control?.untimed) state[key] = state.control?.days ? state.control.days * 86_400_000 : left + state.incrementMs;
     }
     state.startedAt = now;
     if (state.drawOffer !== uid) state.drawOffer = null;
@@ -221,8 +227,8 @@ function snapshot(game, now, current = position(game.state)) {
     const pgn = defaultGame();
     const headers = { White: game.white_name, Black: game.black_name, Result: state.result || '*' };
     if (state.control) {
-        const { days, minutes, increment } = state.control;
-        headers.TimeControl = days ? '1/' + days * 86400 : minutes * 60 + '+' + increment;
+        const { untimed, days, minutes, increment } = state.control;
+        headers.TimeControl = untimed ? '-' : days ? '1/' + days * 86400 : minutes * 60 + '+' + increment;
     }
     for (const [name, value] of Object.entries(headers)) {
         pgn.headers.set(name, value.replace(/[\r\n"\\]/g, ' '));
