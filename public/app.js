@@ -758,6 +758,29 @@ function setupSettings() {
 }
 
 let playerRequest = 0;
+
+function showSharedGames(record) {
+    const panel = byId('head-to-head');
+    panel.hidden = !record?.scores.length;
+    if (panel.hidden) return;
+    const categories = ['bullet', 'blitz', 'rapid', 'classical', 'daily', 'untimed', 'other'];
+    const rows = categories.flatMap(category => {
+        const score = record.scores.find(item => item.category === category);
+        if (!score) return [];
+        const row = document.createElement('tr');
+        const label = document.createElement('th');
+        label.scope = 'row';
+        label.textContent = category === 'untimed' ? 'No clock' : titleCase(category);
+        row.append(label);
+        for (const key of ['wins', 'draws', 'losses']) row.insertCell().textContent = score[key];
+        return [row];
+    });
+    const totals = ['wins', 'draws', 'losses'].map(key => record.scores.reduce((total, score) => total + score[key], 0));
+    byId('head-to-head-score').textContent = 'Wins ' + totals[0] + ' · Draws ' + totals[1] + ' · Losses ' + totals[2];
+    byId('head-to-head-rates').replaceChildren(...rows);
+    displayRecent(byId('head-to-head-games'), record.games, 'No games to show.');
+}
+
 async function displayProfile(uid) {
     const request = ++playerRequest;
     const note = byId('profile-message');
@@ -771,6 +794,7 @@ async function displayProfile(uid) {
     note.hidden = false;
     note.textContent = 'Loading profile…';
     record.hidden = bio.hidden = edit.hidden = games.hidden = true;
+    byId('head-to-head').hidden = true;
     try {
         const data = await api('/api/players/' + uid);
         if (request !== playerRequest) return;
@@ -791,6 +815,7 @@ async function displayProfile(uid) {
         record.hidden = games.hidden = false;
         note.hidden = true;
         showRatings(byId('profile-ratings'), data.ratings);
+        showSharedGames(data.headToHead);
         displayRecent(byId('profile-games'), data.games, 'No games to show.');
     } catch (error) {
         if (request === playerRequest) note.textContent = error.message;

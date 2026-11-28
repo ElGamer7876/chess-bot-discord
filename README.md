@@ -51,4 +51,6 @@ Fair play reports can be filed by participants in human games. The service keeps
 
 The public **Leaderboard** shows up to 50 players by Elo for each time category. Players appear after completing a rated game if their profile is public. Integrations can read it without signing in at `GET /api/leaderboard?mode=blitz`.
 
+Signed-in players can open another player’s profile to see their record against that opponent by time category and review up to ten recent matchups.
+
 **Review** opens a FEN position or a PGN game, including its variations. Paste the text or choose a local file of up to 128 KB. The browser processes imports without uploading them.

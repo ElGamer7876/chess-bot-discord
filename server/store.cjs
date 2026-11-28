@@ -305,17 +305,39 @@ async function publicProfile(id, viewer) {
     const account = rows[0];
     if (!account) throw new GameError('Player not found.', 404);
     if (account.visibility === 'private' && viewer !== uid) throw new GameError('This player’s profile is private.', 403);
-    const [scores, games, totals] = await Promise.all([
+    const [scores, games, totals, headToHead] = await Promise.all([
         ratings(uid), recentGames(uid, viewer !== uid),
         db.query(`SELECT count(*)::integer AS played,
             count(*) FILTER (WHERE state->>'result' = '1/2-1/2')::integer AS draws,
             count(*) FILTER (WHERE (white_uid = $1 AND state->>'result' = '1-0')
                 OR (black_uid = $1 AND state->>'result' = '0-1'))::integer AS wins
             FROM games WHERE (white_uid = $1 OR black_uid = $1) AND state->>'status' = 'finished'`, [uid]),
+        viewer && viewer !== uid ? sharedGameRecord(uid, viewer) : null,
     ]);
     const { played, draws, wins } = totals.rows[0];
     return { uid, name: account.name, bio: account.bio, ratings: scores, games,
-        record: { played, wins, draws, losses: played - wins - draws } };
+        record: { played, wins, draws, losses: played - wins - draws }, headToHead };
+}
+
+async function sharedGameRecord(opponent, viewer) {
+    const pair = `((g.white_uid = $1 AND g.black_uid = $2) OR (g.white_uid = $2 AND g.black_uid = $1))
+        AND g.state->>'status' = 'finished' AND g.state->>'result' IN ('1-0', '0-1', '1/2-1/2')`;
+    const [scores, recent] = await Promise.all([
+        db.query(`SELECT COALESCE(g.state->'control'->>'category',
+                CASE WHEN g.state->'control'->>'untimed' = 'true' THEN 'untimed' ELSE 'other' END) AS category,
+            count(*)::integer AS played,
+            count(*) FILTER (WHERE g.state->>'result' = '1/2-1/2')::integer AS draws,
+            count(*) FILTER (WHERE (g.white_uid = $1 AND g.state->>'result' = '1-0')
+                OR (g.black_uid = $1 AND g.state->>'result' = '0-1'))::integer AS wins
+            FROM games g WHERE ${pair} GROUP BY 1`, [viewer, opponent]),
+        db.query(`${gameQuery} WHERE ${pair} ORDER BY g.id DESC LIMIT 10`, [viewer, opponent]),
+    ]);
+    return {
+        scores: scores.rows.map(score => ({ ...score, losses: score.played - score.draws - score.wins })),
+        games: recent.rows.map(({ id, white_name: white, black_name: black, state }) => ({
+            id, white, black, result: state.result, control: state.control || null, rated: state.rated === true,
+        })),
+    };
 }
 
 async function expireGames() {

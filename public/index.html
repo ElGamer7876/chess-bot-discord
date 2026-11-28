@@ -7,9 +7,9 @@
     <title>Chess on Discord</title>
     <link rel="icon" type="image/png" href="/assets/chess-icon.png">
     <script src="/theme.js?v=3"></script>
-    <link rel="stylesheet" href="/styles.css?v=9">
+    <link rel="stylesheet" href="/styles.css?v=10">
     <link rel="stylesheet" href="/generated/board.css">
-    <script type="module" src="/app.js?v=11"></script>
+    <script type="module" src="/app.js?v=12"></script>
 </head>
 <body>
     <header class="top" id="top">
@@ -426,6 +426,16 @@
                 <section class="panel" id="profile-games-panel" hidden>
                     <h2>Recent games</h2>
                     <ul class="plain" id="profile-games"></ul>
+                </section>
+                <section class="panel" id="head-to-head" hidden aria-labelledby="head-to-head-title">
+                    <h2 id="head-to-head-title">Games against you</h2>
+                    <p id="head-to-head-score"></p>
+                    <table aria-labelledby="head-to-head-title">
+                        <thead><tr><th scope="col">Time category</th><th scope="col">Your wins</th><th scope="col">Draws</th><th scope="col">Your losses</th></tr></thead>
+                        <tbody id="head-to-head-rates"></tbody>
+                    </table>
+                    <h3>Recent matchups</h3>
+                    <ul class="plain" id="head-to-head-games"></ul>
                 </section>
             </div>
         </section>
