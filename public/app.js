@@ -1,3 +1,5 @@
+import { Chessground, boardSettings, isPromotion } from '/generated/board.js';
+
 const byId = id => document.getElementById(id);
 const files = 'abcdefgh';
 const symbols = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
@@ -15,6 +17,7 @@ let selection = null;
 let boardKey = '';
 let sending = false;
 let pgnUrl = null;
+let lichessBoard;
 
 async function api(path, body) {
     const headers = {};
@@ -65,27 +68,47 @@ function board(node, fen, live) {
 }
 
 function selectSquare(square, piece, ownColor) {
-    if (!canMove()) return;
+    if (!canMove() || sending) return;
     const color = piece === piece.toUpperCase() ? 'w' : 'b';
     if (selection === square) selection = null;
     else if (piece && color === ownColor) selection = square;
     else if (selection) {
-        const from = entries(game.fen).find(cell => cell.square === selection);
-        const promotion = from.piece.toLowerCase() === 'p' && /^[a-h][18]$/.test(square);
-        if (promotion) {
-            byId('promotion-control').hidden = false;
-            byId('promotion').onchange = () => {
-                byId('move').value = from.square + square + byId('promotion').value;
-            };
-            byId('move').value = selection + square + byId('promotion').value;
-            byId('promotion').focus();
-            return;
-        }
-        act('move', selection + square);
+        moveOnBoard(selection, square);
         selection = null;
     }
     for (const button of byId('board').children) {
         button.setAttribute('aria-pressed', String(button.dataset.square === selection));
+    }
+}
+
+function moveOnBoard(from, to) {
+    if (!canMove() || sending) return;
+    if (isPromotion(game.fen, from, to)) {
+        lichessBoard?.set({ fen: game.fen });
+        byId('promotion-control').hidden = false;
+        const picker = byId('promotion');
+        const updateMove = () => { byId('move').value = from + to + picker.value; };
+        picker.onchange = updateMove;
+        updateMove();
+        picker.focus();
+    } else {
+        act('move', from + to);
+    }
+}
+
+function renderLichessBoard() {
+    const config = {
+        fen: game.fen,
+        lastMove: game.lastMove || [],
+        orientation: profile?.uid === game.black.uid ? 'black' : 'white',
+        ...boardSettings(game.fen, canMove() && !sending),
+        premovable: { enabled: false },
+        drawable: { enabled: false },
+    };
+    if (lichessBoard) lichessBoard.set(config);
+    else {
+        config.movable.events = { after: moveOnBoard };
+        lichessBoard = Chessground(byId('lichess-board'), config);
     }
 }
 
@@ -111,12 +134,13 @@ function updateClocks() {
 }
 
 function showGame(data) {
-    const nextKey = [data.fen, profile?.uid, data.status].join('|');
+    const nextKey = [data.fen, profile?.uid, data.status, sending].join('|');
     if (game !== data) fetchedAt = performance.now();
     game = data;
     if (boardKey !== nextKey) {
         selection = null;
         board(byId('board'), data.fen, true);
+        renderLichessBoard();
         boardKey = nextKey;
         byId('promotion-control').hidden = true;
         const rows = data.history.filter((_, index) => index % 2 === 0).map((san, index) => {
@@ -214,7 +238,7 @@ async function updateStatus() {
 }
 
 async function activityProfile() {
-    const { DiscordSDK } = await import('/activity-sdk.js');
+    const { DiscordSDK } = await import('/generated/sdk.js');
     const { clientId } = await api('/api/config');
     // Only the Discord window can feed RPC messages to the SDK parser.
     const source = window.parent.opener ?? window.parent;
@@ -299,7 +323,10 @@ async function initialize() {
         setInterval(updateStatus, 5000);
         return;
     }
-    board(byId('preview-board'), startFen, false);
+    if (!gameId) {
+        board(byId('preview-board'), startFen, false);
+        Chessground(byId('preview-lichess'), { fen: startFen, viewOnly: true, drawable: { enabled: false } });
+    }
     byId('lookup').addEventListener('submit', event => {
         event.preventDefault();
         location.assign(internalPath('/partidas/' + byId('game-id').value));

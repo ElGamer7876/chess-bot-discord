@@ -1,8 +1,8 @@
-import { Chess, normalizeMove } from 'chessops/chess';
+import { Chess, castlingSide, normalizeMove } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
 import { defaultGame, extend, makePgn } from 'chessops/pgn';
 import { makeSanAndPlay, parseSan } from 'chessops/san';
-import { opposite, parseUci } from 'chessops/util';
+import { makeSquare, opposite, parseUci } from 'chessops/util';
 
 class GameError extends Error {
     constructor(message, status = 400) {
@@ -23,14 +23,18 @@ function newGame(minutes, increment) {
 function position(state) {
     const chess = Chess.default();
     const repetitions = new Map();
+    let lastMove = null;
     recordPosition(chess, repetitions);
     for (const san of state.history) {
         const move = parseSan(chess, san);
         if (!move) throw new Error('No se pudo reconstruir una jugada guardada.');
+        const castle = castlingSide(chess, move);
+        const kingTarget = castle ? (castle === 'h' ? 'g' : 'c') + (chess.turn === 'white' ? '1' : '8') : null;
+        lastMove = [makeSquare(move.from), kingTarget || makeSquare(move.to)];
         chess.play(move);
         recordPosition(chess, repetitions);
     }
-    return { chess, repetitions };
+    return { chess, repetitions, lastMove };
 }
 
 function positionKey(chess) {
@@ -147,7 +151,8 @@ function snapshot(game, now, current = position(game.state)) {
         black: { uid: game.black_uid, name: game.black_name },
         status: state.status, result: state.result, reason: state.reason, drawOffer: state.drawOffer,
         claim: state.status === 'active' ? drawClaim(current) : null,
-        history: state.history, fen: makeFen(chess.toSetup()), turn: chess.turn === 'white' ? 'w' : 'b', serverTime: now,
+        history: state.history, fen: makeFen(chess.toSetup()), lastMove: current.lastMove,
+        turn: chess.turn === 'white' ? 'w' : 'b', serverTime: now,
         whiteMs: activeClock === 'whiteMs' ? remaining(state, chess, now) : state.whiteMs,
         blackMs: activeClock === 'blackMs' ? remaining(state, chess, now) : state.blackMs,
         pgn: makePgn(pgn),

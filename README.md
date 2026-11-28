@@ -8,6 +8,8 @@ GitHub aloja el código fuente. Puedes clonarlo con `git clone https://github.co
 
 Las reglas, los movimientos en SAN y UCI, el FEN y la exportación PGN usan [chessops](https://github.com/niklasf/chessops), la biblioteca que también usa el [cliente de ejemplo de Lichess](https://github.com/lichess-org/api-demo). El código original del proyecto conserva la licencia MIT. chessops se instala por separado con npm y se distribuye bajo GPL-3.0-or-later. Su texto de licencia está en `LICENSE.chessops.txt`.
 
+El tablero predeterminado usa [Chessground](https://github.com/lichess-org/chessground), con los estilos publicados en su paquete npm. El cliente que integra Chessground se distribuye bajo GPL-3.0-or-later. Consulta el código del proyecto en este repositorio, la versión exacta de la biblioteca en `package-lock.json` y el texto GPL en `LICENSE.chessops.txt`. El tema verde conserva el tablero anterior. La tipografía Manrope se reutilizó desde VotaLaJugada y su licencia OFL está en `public/assets/Manrope-OFL.txt`.
+
 ## Desarrollo
 
 1. Usa Node.js 20.19 o posterior y una base de datos PostgreSQL propia del proyecto.

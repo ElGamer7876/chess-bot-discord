@@ -4,6 +4,8 @@ node_modules/
 .env
 .env.local
 public/activity-sdk.js
+public/generated/
+public/assets/Manrope.ttf
 public/source/
 bot-status.json
 bot-config.json

@@ -14,7 +14,7 @@ function integrate(source) {
         ],
         [
             "        client.user.setActivity('/ayuda', { type: ActivityType.Listening });",
-            "        client.user.setActivity('/ajedrez', { type: ActivityType.Playing });\n        void chess.heartbeat(true);",
+            "        client.user.setActivity('/ayuda', { type: ActivityType.Listening });\n        void chess.heartbeat(true);",
         ],
         [
             "            if (guildId) await rest.put(Routes.applicationGuildCommands(client.user.id, guildId), { body });\n" +

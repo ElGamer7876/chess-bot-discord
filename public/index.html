@@ -4,18 +4,27 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#f4f1e8">
-    <title>Chess Bot · Ajedrez en Discord</title>
+    <title>Miras UICS · Ajedrez en Discord</title>
     <script src="/theme.js"></script>
     <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/generated/board.css">
     <script type="module" src="/app.js"></script>
 </head>
 <body>
     <header class="top">
         <nav class="shell" aria-label="Navegación principal">
-            <a class="wordmark" href="/">Chess Bot</a>
+            <a class="wordmark" href="/">Miras UICS</a>
             <div class="links">
                 <a href="/status">Estado</a>
-                <button type="button" id="theme-toggle" aria-label="Modo oscuro" aria-pressed="false">Tema oscuro</button>
+                <label class="board-picker"><svg class="action-icon" aria-hidden="true"><use href="/assets/actions.svg#board"/></svg>
+                    <select id="board-theme" aria-label="Tema del tablero">
+                        <option value="lichess">Tablero Lichess</option>
+                        <option value="green">Tablero verde</option>
+                    </select>
+                </label>
+                <button type="button" id="theme-toggle" aria-label="Modo oscuro" aria-pressed="false">
+                    <svg class="action-icon" aria-hidden="true"><use href="/assets/actions.svg#theme"/></svg><span>Tema oscuro</span>
+                </button>
                 <a id="top-login" href="/auth/login">Entrar</a>
                 <span id="profile" hidden></span>
             </div>
@@ -24,14 +33,17 @@
     <main class="shell">
         <section id="home">
             <div class="hero">
-                <div>
+                <div class="hero-copy">
                     <p class="eyebrow">Ajedrez en Discord</p>
-                    <h1>Una partida, dentro y fuera de Discord.</h1>
+                    <h1>Juega al ajedrez</h1>
                     <p>Reta a alguien con su UID o con <code>/ajedrez retar</code>. Sigue la partida en el chat, en la Actividad o en este tablero.</p>
                     <a class="primary" id="login" href="/auth/login">Entrar con Discord</a>
                     <p id="activity-login" role="status" hidden>Conectando con Discord…</p>
                 </div>
-                <div id="preview-board" class="board demo" aria-hidden="true"></div>
+                <div class="board-pair demo" aria-hidden="true">
+                    <div id="preview-lichess" class="lichess-board"></div>
+                    <div id="preview-board" class="board board-green"></div>
+                </div>
             </div>
             <div class="below">
                 <section class="panel" id="challenge-panel" hidden>
@@ -47,7 +59,7 @@
                                 <input id="challenge-increment" type="number" min="0" max="60" value="5" required>
                             </label>
                         </div>
-                        <button type="submit">Enviar reto</button>
+                        <button type="submit" class="icon-action"><svg class="action-icon" aria-hidden="true"><use href="/assets/actions.svg#challenge"/></svg>Enviar reto</button>
                         <p class="error" id="challenge-error" role="alert"></p>
                     </form>
                 </section>
@@ -57,7 +69,7 @@
                         <label for="game-id">Número de partida</label>
                         <div class="form-row">
                             <input id="game-id" required inputmode="numeric" pattern="[1-9][0-9]{0,18}" placeholder="Ej. 1">
-                            <button type="submit">Ver partida</button>
+                            <button type="submit" class="icon-action"><svg class="action-icon" aria-hidden="true"><use href="/assets/actions.svg#search"/></svg>Ver partida</button>
                         </div>
                     </form>
                 </section>
@@ -72,7 +84,10 @@
             <div class="game-layout">
                 <div>
                     <div id="black" class="player"></div>
-                    <div id="board" class="board" aria-label="Tablero de ajedrez"></div>
+                    <div class="board-pair" role="group" aria-label="Tablero de ajedrez">
+                        <div id="lichess-board" class="lichess-board"></div>
+                        <div id="board" class="board board-green"></div>
+                    </div>
                     <div id="white" class="player"></div>
                 </div>
                 <section class="panel">
@@ -103,7 +118,7 @@
             </div>
         </section>
         <section id="status" hidden>
-            <p class="eyebrow">Chess Bot</p>
+            <p class="eyebrow">Miras UICS</p>
             <h1>Estado del servicio</h1>
             <p id="status-description" role="status">Consultando los servicios…</p>
             <dl class="panel services">
@@ -116,7 +131,7 @@
         </section>
     </main>
     <footer class="shell">
-        <a href="/">Chess Bot</a>
+        <a href="/">Miras UICS</a>
         <div class="footer-links">
             <a href="/terminos">Términos de servicio</a>
             <a href="/condiciones">Condiciones de uso</a>

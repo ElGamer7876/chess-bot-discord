@@ -1,5 +1,6 @@
 (() => {
     const key = 'chess-theme';
+    const boardKey = 'chess-board-theme';
     const root = document.documentElement;
 
     function apply(theme) {
@@ -8,15 +9,17 @@
         document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#13231e' : '#f4f1e8');
         const toggle = document.getElementById('theme-toggle');
         if (toggle) {
-            toggle.textContent = dark ? 'Tema claro' : 'Tema oscuro';
+            (toggle.querySelector('span') ?? toggle).textContent = dark ? 'Tema claro' : 'Tema oscuro';
             toggle.setAttribute('aria-pressed', String(dark));
         }
     }
 
     try {
         apply(localStorage.getItem(key));
+        root.dataset.boardTheme = localStorage.getItem(boardKey) === 'green' ? 'green' : 'lichess';
     } catch {
         apply('light');
+        root.dataset.boardTheme = 'lichess';
     }
     document.addEventListener('DOMContentLoaded', () => {
         apply(root.dataset.theme);
@@ -34,5 +37,17 @@
                 // Keep the choice for the current page when storage is unavailable.
             }
         });
+        const board = document.getElementById('board-theme');
+        if (board) {
+            board.value = root.dataset.boardTheme;
+            board.addEventListener('change', () => {
+                root.dataset.boardTheme = board.value === 'green' ? 'green' : 'lichess';
+                try {
+                    localStorage.setItem(boardKey, root.dataset.boardTheme);
+                } catch {
+                    // The board still changes when local storage is unavailable.
+                }
+            });
+        }
     });
 })();
