@@ -1,7 +1,7 @@
 const express = require('express');
 const { join } = require('node:path');
 const { randomBytes, createHmac, timingSafeEqual } = require('node:crypto');
-const { db, initialize, player, changeGame, readGame, recentGames, ratings, expireGames,
+const { db, initialize, player, changeGame, readGame, recentGames, ratings, leaderboard, expireGames,
     accountSettings, updateSettings, publicProfile, friends, findPlayers, changeFriend, removeProfile } = require('./store.cjs');
 const { GameError } = require('./game.mjs');
 const { SOUND_PACK_TYPE, MAX_PACK_BYTES, parsePack, packFilename } = require('../public/sound-pack.mjs');
@@ -147,12 +147,13 @@ app.get('/auth/callback', asyncRoute(async (req, res) => {
 }));
 
 function safeReturn(path) {
-    if (path === '/privacy' || path === '/settings' || path === '/puzzles' || path === '/tv') return path;
+    if (['/privacy', '/settings', '/puzzles', '/tv', '/leaderboard'].includes(path)) return path;
     return typeof path === 'string' && /^\/(?:games|partidas|players)\/[1-9][0-9]{0,18}$/.test(path) ? path : '/';
 }
 
 app.get('/api/config', (_req, res) => res.json({ clientId }));
 app.get('/api/tv', asyncRoute(async (req, res) => res.json(await liveGames(req.query.mode))));
+app.get('/api/leaderboard', asyncRoute(async (req, res) => res.json(await leaderboard(req.query.mode))));
 app.get('/api/lobby', asyncRoute(async (_req, res) => res.json({ modes: await lobbyCounts(), engine: engineAvailable() })));
 app.post('/api/lobby', asyncRoute(async (req, res) => {
     res.json(await lobbyAction((await requireSession(req)).uid, req.body || {}));
@@ -328,7 +329,7 @@ app.get('/api/status', asyncRoute(async (_req, res) => {
     res.json({ api: 'operational', database, bot, observedAt, checkedAt: new Date().toISOString() });
 }));
 
-app.get(['/games/:id', '/partidas/:id', '/settings', '/players/:uid', '/puzzles', '/tv'], (_req, res) => res.sendFile(join(root, 'index.html')));
+app.get(['/games/:id', '/partidas/:id', '/settings', '/players/:uid', '/puzzles', '/tv', '/leaderboard'], (_req, res) => res.sendFile(join(root, 'index.html')));
 app.get('/status', (_req, res) => res.sendFile(join(root, 'index.html')));
 app.get(['/terms', '/terminos'], (_req, res) => res.sendFile(join(root, 'terminos.html')));
 app.get(['/conditions', '/condiciones'], (_req, res) => res.sendFile(join(root, 'condiciones.html')));

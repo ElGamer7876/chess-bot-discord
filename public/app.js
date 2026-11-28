@@ -9,6 +9,7 @@ const playerPath = /^\/players\/([1-9]\d*)\/?$/;
 const settingsPath = /^\/settings\/?$/;
 const puzzlePath = /^\/puzzles\/?$/;
 const tvPath = /^\/tv\/?$/;
+const leaderboardPath = /^\/leaderboard\/?$/;
 const activityParams = new URLSearchParams(location.search);
 const embedded = window.parent !== window && activityParams.has('frame_id');
 const activitySessionKey = 'chess-activity:' + (activityParams.get('instance_id') || activityParams.get('frame_id'));
@@ -433,6 +434,38 @@ async function updateStatus() {
             byId(key + '-state').textContent = 'No current data';
         }
         byId('status-description').textContent = 'The status check failed. Retrying shortly.';
+    }
+}
+
+let leaderboardRequest = 0;
+
+async function showLeaderboard() {
+    const request = ++leaderboardRequest;
+    const message = byId('leaderboard-status');
+    const table = byId('leaderboard-table');
+    table.hidden = true;
+    message.textContent = 'Loading ratings…';
+    try {
+        const mode = byId('leaderboard-mode').value;
+        const players = await api('/api/leaderboard?mode=' + encodeURIComponent(mode));
+        if (request !== leaderboardRequest || !leaderboardPath.test(location.pathname)) return;
+        const rows = players.map(player => {
+            const row = document.createElement('tr');
+            const rank = row.insertCell();
+            rank.textContent = player.rank;
+            const link = document.createElement('a');
+            link.href = internalPath('/players/' + player.uid);
+            link.textContent = player.name;
+            row.insertCell().append(link);
+            row.insertCell().textContent = player.elo;
+            row.insertCell().textContent = player.played;
+            return row;
+        });
+        byId('leaderboard-players').replaceChildren(...rows);
+        table.hidden = !rows.length;
+        message.textContent = rows.length ? '' : 'No public players have completed a rated game in this category yet.';
+    } catch (error) {
+        if (request === leaderboardRequest && leaderboardPath.test(location.pathname)) message.textContent = error.message;
     }
 }
 
@@ -868,18 +901,20 @@ function applyRoute() {
     const settingsPage = settingsPath.test(location.pathname);
     const puzzlePage = puzzlePath.test(location.pathname);
     const tvPage = tvPath.test(location.pathname);
+    const leaderboardPage = leaderboardPath.test(location.pathname);
     if (nextGame !== gameId) {
         routeVersion++;
         gameId = nextGame;
         resetGameView();
     }
-    byId('home').hidden = !!(statusPage || gameId || viewPlayer || settingsPage || puzzlePage || tvPage);
+    byId('home').hidden = !!(statusPage || gameId || viewPlayer || settingsPage || puzzlePage || tvPage || leaderboardPage);
     byId('status').hidden = !statusPage;
     byId('game').hidden = !gameId;
     byId('player-profile').hidden = !viewPlayer;
     byId('settings').hidden = !settingsPage;
     byId('puzzles').hidden = !puzzlePage;
     byId('tv').hidden = !tvPage;
+    byId('leaderboard').hidden = !leaderboardPage;
     tv?.setActive(tvPage);
     playModes?.onRoute({ lobby: !byId('home').hidden, gameId, puzzles: puzzlePage });
     if (!embedded) byId('top-login').href = '/auth/login?next=' + encodeURIComponent(location.pathname);
@@ -894,6 +929,8 @@ function applyRoute() {
     } else if (settingsPage) {
         showSettings();
         sounds?.activatePanel();
+    } else if (leaderboardPage) {
+        showLeaderboard();
     } else if (puzzlePage || tvPage) {
         return;
     } else {
@@ -921,6 +958,7 @@ async function initialize() {
     board(byId('preview-board'), startFen, false);
     lobbyViews();
     setupSettings();
+    byId('leaderboard-mode').addEventListener('change', showLeaderboard);
     byId('premove-cancel').addEventListener('click', clearPremove);
     byId('close-game-notice').addEventListener('click', () => { byId('game-notice').hidden = true; });
     byId('game-notice-link').addEventListener('click', () => { byId('game-notice').hidden = true; });
@@ -957,7 +995,7 @@ async function initialize() {
             const url = new URL(link.href);
             if (url.origin !== location.origin || !(url.pathname === '/' || statusPath.test(url.pathname) ||
                 gamePath.test(url.pathname) || playerPath.test(url.pathname) || settingsPath.test(url.pathname) ||
-                puzzlePath.test(url.pathname) || tvPath.test(url.pathname))) return;
+                puzzlePath.test(url.pathname) || tvPath.test(url.pathname) || leaderboardPath.test(url.pathname))) return;
             event.preventDefault();
             navigate(url.pathname + url.hash);
         });

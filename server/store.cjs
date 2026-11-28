@@ -246,6 +246,20 @@ async function ratings(uid) {
     return categories.map(category => rows.find(row => row.category === category) || { category, elo: 1500, played: 0 });
 }
 
+async function leaderboard(category = 'rapid') {
+    if (!categories.includes(category)) throw new GameError('Choose a valid time category.');
+    const { rows } = await db.query(`SELECT p.uid, p.name, r.elo, r.played
+        FROM player_ratings r JOIN players p ON p.uid = r.uid
+        WHERE r.category = $1 AND r.played > 0 AND p.discord_id ~ '^[0-9]{16,22}$'
+            AND p.preferences->>'visibility' IS DISTINCT FROM 'private'
+        ORDER BY r.elo DESC, r.uid LIMIT 50`, [category]);
+    let rank = 0;
+    return rows.map((row, index) => {
+        if (row.elo !== rows[index - 1]?.elo) rank = index + 1;
+        return { rank, ...row };
+    });
+}
+
 const preferenceOptions = {
     theme: ['device', 'light', 'dark', 'system'],
     board: ['device', 'lichess', 'green'],
@@ -379,6 +393,6 @@ async function removeProfile(identity) {
     });
 }
 
-module.exports = { db, initialize, player, readGame, changeGame, recentGames, ratings, expireGames,
+module.exports = { db, initialize, player, readGame, changeGame, recentGames, ratings, leaderboard, expireGames,
     transaction, validId, createGame, getLocked, saveGame, accountSettings, updateSettings, publicProfile,
     friends, findPlayers, changeFriend, removeProfile };

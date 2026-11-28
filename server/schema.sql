@@ -26,6 +26,8 @@ CREATE TABLE IF NOT EXISTS player_ratings (
     PRIMARY KEY (uid, category)
 );
 
+CREATE INDEX IF NOT EXISTS player_ratings_leaderboard_idx ON player_ratings (category, elo DESC, uid) WHERE played > 0;
+
 CREATE TABLE IF NOT EXISTS friendships (
     first_uid bigint NOT NULL REFERENCES players(uid),
     second_uid bigint NOT NULL REFERENCES players(uid),

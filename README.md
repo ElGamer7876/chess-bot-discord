@@ -48,3 +48,5 @@ Use `/chess continue` to find active games and pending challenges, or `/chess tu
 Fair play reports can be filed by participants in human games. The service keeps private engine-agreement signals from completed rated games for review. Set `FAIR_PLAY_REVIEWERS` to the comma-separated Discord IDs of authorized reviewers to expose `/api/fair-play/review` to those accounts.
 
 **Chess TV** lists live human games between players with public profiles by time category. Anyone can follow the board, clocks, and move history. Spectators do not see the players’ chat.
+
+The public **Leaderboard** shows up to 50 players by Elo for each time category. Players appear after completing a rated game if their profile is public. Integrations can read it without signing in at `GET /api/leaderboard?mode=blitz`.

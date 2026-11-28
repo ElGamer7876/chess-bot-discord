@@ -160,6 +160,11 @@ button:disabled{opacity:.55;cursor:default}
 .tv-channel{grid-area:channel}
 .tv-channel select{width:100%;margin-bottom:.55rem}
 .tv-board{grid-area:board}
+.leaderboard{max-width:54rem;margin-inline:auto}
+.leaderboard select{display:inline-block;width:auto;margin-inline-start:.5rem}
+.leaderboard table{width:100%;border-collapse:collapse;margin-top:.75rem;text-align:left}
+.leaderboard th,.leaderboard td{padding:.55rem .35rem;border-bottom:1px solid var(--border)}
+.leaderboard th:first-child,.leaderboard td:first-child,.leaderboard th:nth-child(n+3),.leaderboard td:nth-child(n+3){text-align:right;font-variant-numeric:tabular-nums}
 .tv-score{grid-area:score}
 .tv-channel li button{display:block;width:100%;text-align:left;background:none;color:var(--ink);padding:.28rem .38rem}
 .tv-channel li button[aria-current=true]{background:var(--well);color:var(--accent)}

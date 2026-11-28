@@ -7,9 +7,9 @@
     <title>Chess on Discord</title>
     <link rel="icon" type="image/png" href="/assets/chess-icon.png">
     <script src="/theme.js?v=3"></script>
-    <link rel="stylesheet" href="/styles.css?v=7">
+    <link rel="stylesheet" href="/styles.css?v=8">
     <link rel="stylesheet" href="/generated/board.css">
-    <script type="module" src="/app.js?v=8"></script>
+    <script type="module" src="/app.js?v=9"></script>
 </head>
 <body>
     <header class="top" id="top">
@@ -20,6 +20,7 @@
                 <a href="/#friends-panel" id="friends-link" hidden>Friends</a>
                 <a href="/puzzles">Puzzles</a>
                 <a href="/tv">TV</a>
+                <a href="/leaderboard">Leaderboard</a>
                 <a href="/status">Status</a>
             </div>
             <div class="links">
@@ -351,6 +352,20 @@
                     <span class="player-clock" aria-label="White clock"></span>
                 </div>
             </section>
+        </section>
+        <section id="leaderboard" class="panel leaderboard" aria-labelledby="leaderboard-heading" hidden>
+            <h1 id="leaderboard-heading">Leaderboard</h1>
+            <label for="leaderboard-mode">Time category</label>
+            <select id="leaderboard-mode">
+                <option value="bullet">Bullet</option><option value="blitz">Blitz</option>
+                <option value="rapid" selected>Rapid</option><option value="classical">Classical</option>
+                <option value="daily">Daily</option>
+            </select>
+            <p id="leaderboard-status" role="status">Loading ratings…</p>
+            <table id="leaderboard-table" aria-labelledby="leaderboard-heading" hidden>
+                <thead><tr><th scope="col">Rank</th><th scope="col">Player</th><th scope="col">Elo</th><th scope="col">Rated games</th></tr></thead>
+                <tbody id="leaderboard-players"></tbody>
+            </table>
         </section>
         <section class="account-layout" id="player-profile" hidden>
             <aside class="panel profile-ratings" aria-labelledby="profile-ratings-title">
