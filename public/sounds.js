@@ -9,6 +9,10 @@ const classicTones = {
     check: [[420, 330, 0, 0.1], [575, 510, 0.08, 0.12]],
     end: [[460, 430, 0, 0.12], [350, 325, 0.1, 0.12], [255, 245, 0.2, 0.2]],
 };
+const pianoClips = {
+    move: 'Move', capture: 'Capture', check: 'Check',
+    end: 'Check', draw: 'Draw', win: 'Victory', loss: 'Defeat',
+};
 
 function openLibrary() {
     return new Promise((resolve, reject) => {
@@ -44,6 +48,7 @@ export function createSounds({ api, getToken, isSignedIn, embedded }) {
     let exportUrl;
     let audio;
     let decoded = new WeakMap();
+    const pianoBuffers = new Map();
     let page = { next: null, query: '' };
     let catalogRequest = 0;
     let ready = false;
@@ -55,8 +60,9 @@ export function createSounds({ api, getToken, isSignedIn, embedded }) {
 
     function updateSelection() {
         node('active-sounds').textContent = mode === 'classic' ? 'Classic sounds' :
-            mode === 'pack' ? active.name + ' · On this device' : 'Sounds are off.';
+            mode === 'lichess' ? 'Lichess Piano' : mode === 'pack' ? active.name + ' · On this device' : 'Sounds are off.';
         node('classic-sounds').hidden = mode === 'classic';
+        node('lichess-sounds').hidden = mode === 'lichess';
         node('clear-sounds').hidden = node('preview-active-sounds').hidden = mode === 'muted';
         node('sound-volume').value = volume;
     }
@@ -80,12 +86,33 @@ export function createSounds({ api, getToken, isSignedIn, embedded }) {
             buffer = await context.decodeAudioData(decodeClip(clip.data).buffer);
             decoded.set(clip, buffer);
         }
+        playBuffer(context, buffer);
+    }
+
+    function playBuffer(context, buffer) {
         const source = context.createBufferSource();
         const gain = context.createGain();
         source.buffer = buffer;
         gain.gain.value = volume / 100;
         source.connect(gain).connect(context.destination);
         source.start();
+    }
+
+    async function playPiano(event, preview) {
+        const context = await audioForPlayback(preview);
+        if (!context) return;
+        const name = pianoClips[event] || pianoClips.move;
+        if (!pianoBuffers.has(name)) {
+            pianoBuffers.set(name, fetch('/assets/sounds/lichess-piano/' + name + '.mp3')
+                .then(response => {
+                    if (!response.ok) throw new Error('Could not load Lichess Piano.');
+                    return response.arrayBuffer();
+                })
+                .then(data => context.decodeAudioData(data))
+                .catch(error => { pianoBuffers.delete(name); throw error; }));
+        }
+        const buffer = await pianoBuffers.get(name);
+        if (mode === 'lichess' && volume) playBuffer(context, buffer);
     }
 
     async function playClassic(event, preview) {
@@ -107,9 +134,10 @@ export function createSounds({ api, getToken, isSignedIn, embedded }) {
         }
     }
 
-    function play(event, preview = false) {
+    function play(event, preview = false, outcome) {
         if (!volume || mode === 'muted') return Promise.resolve();
         if (mode === 'classic') return playClassic(event, preview);
+        if (mode === 'lichess') return playPiano(outcome || event, preview);
         const clip = active.sounds[event] ?? active.sounds.move;
         return clip ? playClip(clip, preview) : Promise.resolve();
     }
@@ -160,7 +188,7 @@ export function createSounds({ api, getToken, isSignedIn, embedded }) {
         const headers = {};
         const token = getToken();
         if (token) headers.Authorization = 'Bearer ' + token;
-        if (pack) headers['Content-Type'] = SOUND_PACK_TYPE;
+        if (pack) headers['Content-Type'] = 'application/json';
         const response = await fetch(path, {
             headers, method: pack ? 'POST' : 'GET',
             body: pack ? JSON.stringify(pack) : undefined,
@@ -168,7 +196,13 @@ export function createSounds({ api, getToken, isSignedIn, embedded }) {
         });
         if (!response.ok) {
             const failure = await response.json().catch(() => null);
-            throw new Error(failure?.error || 'Could not reach the sound pack service.');
+            const message = {
+                401: 'Sign in with Discord again to publish a pack.',
+                413: 'This sound pack is too large. Use up to 850 kB.',
+                502: 'The sound pack service is restarting. Try again shortly.',
+                503: 'The sound pack service is temporarily unavailable.',
+            }[response.status];
+            throw new Error(failure?.error || message || 'Sound pack request failed (HTTP ' + response.status + ').');
         }
         return pack ? response.json() : parsePack(await response.text());
     }
@@ -242,8 +276,24 @@ export function createSounds({ api, getToken, isSignedIn, embedded }) {
         const request = ++catalogRequest;
         const params = new URLSearchParams({ q: query });
         if (before) params.set('before', before);
-        const data = await api('/api/sound-packs?' + params);
+        const status = node('community-sound-status');
+        const retry = node('retry-sounds');
+        status.textContent = 'Loading community packs…';
+        retry.hidden = true;
+        let data;
+        try {
+            data = await api('/api/sound-packs?' + params);
+        } catch {
+            if (request !== catalogRequest) return;
+            ready = false;
+            status.textContent = 'Could not load the community catalog.';
+            retry.hidden = false;
+            retry.onclick = () => loadCommunity(query, before);
+            return;
+        }
         if (request !== catalogRequest) return;
+        ready = true;
+        status.textContent = '';
         page = { next: data.next, query };
         const rows = soundRows(data.packs, false, 'No community sound packs found.');
         const list = node('community-sounds');
@@ -326,6 +376,10 @@ export function createSounds({ api, getToken, isSignedIn, embedded }) {
         changeActive('classic', null, 'Classic sounds enabled.');
         unlock();
     });
+    node('lichess-sounds').addEventListener('click', () => {
+        changeActive('lichess', null, 'Lichess Piano enabled.');
+        unlock();
+    });
     node('preview-active-sounds').addEventListener('click', () => {
         void play('move', true).catch(() => notice('This browser could not play the selected sound.'));
     });
@@ -344,7 +398,7 @@ export function createSounds({ api, getToken, isSignedIn, embedded }) {
         try {
             await transfer('/api/sound-packs', candidate);
             notice('Pack published. Players can find it in the community catalog.');
-            await Promise.all([loadCommunity(), loadOwn()]);
+            await Promise.all([loadCommunity(), loadOwn().catch(() => {})]);
         } catch (error) {
             notice(error.message);
         } finally {
@@ -363,14 +417,14 @@ export function createSounds({ api, getToken, isSignedIn, embedded }) {
     soundPreference().then(value => {
         if (!value || selectionChanged) return;
         active = value.pack ? validatePack(value.pack) : null;
-        mode = active ? 'pack' : value.mode === 'classic' ? 'classic' : 'muted';
+        mode = active ? 'pack' : ['classic', 'lichess'].includes(value.mode) ? value.mode : 'muted';
         volume = value.volume ?? defaultVolume;
         updateSelection();
     }).catch(() => {});
     return {
         activatePanel,
-        play(event) {
-            void play(event).catch(() => {});
+        play(event, outcome) {
+            void play(event, false, outcome).catch(() => {});
         },
     };
 }

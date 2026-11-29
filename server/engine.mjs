@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { constants, accessSync } from 'node:fs';
 import { createInterface } from 'node:readline';
+import { randomInt } from 'node:crypto';
 import { makeFen } from 'chessops/fen';
 import store from './store.cjs';
 import { GameError, play, position, snapshot, timeControl } from './game.mjs';
@@ -85,14 +86,19 @@ function fairPlayProbe(fen) {
 async function botGame(actor, input = {}) {
     if (!engineAvailable()) throw new GameError('Stockfish is temporarily unavailable.', 503);
     const control = timeControl(input);
-    const { customElo } = input;
+    const { customElo, minElo, maxElo } = input;
     if (customElo !== undefined && (!Number.isInteger(customElo) || customElo < 600 || customElo > 3190)) {
         throw new GameError('Choose a custom Elo between 600 and 3190.');
     }
-    const rated = customElo === undefined && input.rated === true;
+    const range = minElo !== undefined || maxElo !== undefined;
+    if (range && (customElo !== undefined || !Number.isInteger(minElo) || !Number.isInteger(maxElo) ||
+        minElo < 600 || maxElo > 3190 || minElo > maxElo)) {
+        throw new GameError('Choose a minimum and maximum Stockfish Elo between 600 and 3190.');
+    }
+    const rated = customElo === undefined && !range && input.rated === true;
     return transaction(async client => {
         const { rows } = await client.query('SELECT elo FROM player_ratings WHERE uid = $1 AND category = $2', [actor.uid, control.category]);
-        const elo = customElo ?? rows[0]?.elo ?? 1500;
+        const elo = range ? randomInt(minElo, maxElo + 1) : customElo ?? rows[0]?.elo ?? 1500;
         await client.query(`INSERT INTO players (discord_id, name) VALUES ('engine:stockfish19', 'Stockfish 19')
             ON CONFLICT (discord_id) DO NOTHING`);
         const engine = (await client.query("SELECT uid FROM players WHERE discord_id = 'engine:stockfish19'")).rows[0];

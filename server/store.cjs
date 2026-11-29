@@ -268,11 +268,13 @@ const preferenceOptions = {
     board: ['device', 'lichess', 'green'],
     pace: presetNames,
     visibility: ['public', 'private'],
+    moveConfirmation: ['never', 'daily', 'always'],
 };
 const defaultPreferences = {
     theme: 'device', board: 'device', pace: 'rapid', visibility: 'public',
     coordinates: true, legalMoves: true, animation: true, rated: false,
     discoverable: true, friendRequests: true, confirmResign: false, premoves: true, discordNotices: true,
+    moveConfirmation: 'never',
 };
 
 async function accountSettings(uid) {
@@ -286,16 +288,17 @@ async function updateSettings(uid, input) {
     if (typeof bio !== 'string' || bio.length > 300 || bio.includes('\0')) throw new GameError('Use up to 300 characters for your bio.');
     const accepted = {};
     for (const key of Object.keys(defaultPreferences)) {
+        if (key === 'moveConfirmation' && !Object.hasOwn(preferences || {}, key)) continue;
         const value = Object.hasOwn(preferences || {}, key) ? preferences[key] : undefined;
         if (preferenceOptions[key] ? !preferenceOptions[key].includes(value) : typeof value !== 'boolean') {
             throw new GameError('Choose valid profile and game settings.');
         }
         accepted[key] = value;
     }
-    const { rowCount } = await db.query(`UPDATE players SET bio = $2, preferences = $3
-        WHERE uid = $1 AND discord_id NOT LIKE 'deleted:%'`, [uid, bio.trim(), accepted]);
+    const { rowCount, rows } = await db.query(`UPDATE players SET bio = $2, preferences = preferences || $3::jsonb
+        WHERE uid = $1 AND discord_id NOT LIKE 'deleted:%' RETURNING preferences`, [uid, bio.trim(), accepted]);
     if (!rowCount) throw new GameError('Player not found.', 404);
-    return { bio: bio.trim(), preferences: accepted };
+    return { bio: bio.trim(), preferences: { ...defaultPreferences, ...rows[0].preferences } };
 }
 
 async function publicProfile(id, viewer) {

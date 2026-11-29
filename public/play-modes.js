@@ -38,8 +38,14 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
         if (queueBusy || !signedIn()) return;
         queueBusy = true;
         try {
+            let range;
+            if (action === 'join' && byId('queue-limit-elo').checked) {
+                const min = byId('queue-min-elo'), max = byId('queue-max-elo');
+                if (!min.reportValidity() || !max.reportValidity()) return;
+                range = { minElo: min.valueAsNumber, maxElo: max.valueAsNumber };
+            }
             const result = await api('/api/lobby', {
-                action, preset, rated: byId('queue-rated').value === 'rated', color: byId('queue-color').value,
+                action, preset, rated: byId('queue-rated').value === 'rated', color: byId('queue-color').value, ...range,
             });
             if (result.game) {
                 if (inLobby) {
@@ -49,7 +55,8 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
                 return;
             }
             byId('leave-queue').hidden = !result.waiting;
-            byId('queue-state').textContent = result.waiting ? 'Waiting for an opponent…' : 'Choose a time control to find a player.';
+            const filter = result.minElo === undefined ? '' : ' (' + result.minElo + '–' + result.maxElo + ' Elo)';
+            byId('queue-state').textContent = result.waiting ? 'Waiting for an opponent' + filter + '…' : 'Choose a time control to find a player.';
             for (const tile of tiles) tile.toggleAttribute('data-waiting', tile.dataset.pace === result.waiting);
         } catch (error) {
             byId('queue-state').textContent = error.message;
@@ -60,6 +67,9 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
 
     byId('queue-rated').addEventListener('change', () => {
         byId('queue-color-field').hidden = byId('queue-rated').value === 'rated';
+    });
+    byId('queue-limit-elo').addEventListener('change', event => {
+        byId('queue-elo-range').hidden = !event.target.checked;
     });
     byId('leave-queue').addEventListener('click', () => queue('leave'));
     setInterval(() => {
@@ -73,11 +83,15 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
         .filter(option => !['custom', 'custom-daily', 'untimed'].includes(option.value)).map(option => option.cloneNode(true)));
     const engineForm = byId('engine-game');
     const syncEngine = () => {
-        const custom = byId('engine-level').value === 'custom';
+        const level = byId('engine-level').value;
+        const custom = level === 'custom';
+        const range = level === 'range';
         byId('engine-custom-field').hidden = !custom;
         byId('engine-elo').disabled = !custom;
-        byId('engine-rated-field').hidden = custom;
-        byId('engine-color-field').hidden = !custom && byId('engine-rated').checked;
+        byId('engine-range-field').hidden = !range;
+        byId('engine-min-elo').disabled = byId('engine-max-elo').disabled = !range;
+        byId('engine-rated-field').hidden = level !== 'matched';
+        byId('engine-color-field').hidden = level === 'matched' && byId('engine-rated').checked;
     };
     engineForm.addEventListener('change', syncEngine);
     engineForm.addEventListener('submit', async event => {
@@ -88,12 +102,14 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
         button.disabled = true;
         errorText.textContent = '';
         try {
-            const custom = byId('engine-level').value === 'custom';
+            const level = byId('engine-level').value;
             const config = {
                 preset: engineModes.value,
-                rated: !custom && byId('engine-rated').checked,
+                rated: level === 'matched' && byId('engine-rated').checked,
                 color: byId('engine-color').value,
-                customElo: custom ? byId('engine-elo').valueAsNumber : undefined,
+                customElo: level === 'custom' ? byId('engine-elo').valueAsNumber : undefined,
+                minElo: level === 'range' ? byId('engine-min-elo').valueAsNumber : undefined,
+                maxElo: level === 'range' ? byId('engine-max-elo').valueAsNumber : undefined,
             };
             const game = await api('/api/engine/game', config);
             navigate('/games/' + game.id);

@@ -9,7 +9,7 @@
     <script src="/theme.js?v=3"></script>
     <link rel="stylesheet" href="/styles.css?v=10">
     <link rel="stylesheet" href="/generated/board.css">
-    <script type="module" src="/app.js?v=12"></script>
+    <script type="module" src="/app.js?v=14"></script>
 </head>
 <body>
     <header class="top" id="top">
@@ -95,6 +95,11 @@
                         <label for="queue-color">Play as</label>
                         <select id="queue-color"><option value="random">Either color</option><option value="white">White</option><option value="black">Black</option></select>
                     </div>
+                    <label><input type="checkbox" id="queue-limit-elo"> Choose opponent Elo range</label>
+                    <div id="queue-elo-range" class="form-row" hidden>
+                        <label>Minimum Elo<input id="queue-min-elo" type="number" min="0" max="5000" value="1200" required></label>
+                        <label>Maximum Elo<input id="queue-max-elo" type="number" min="0" max="5000" value="1800" required></label>
+                    </div>
                     <p id="queue-state" role="status">Choose a time control to find a player.</p>
                     <button type="button" id="leave-queue" hidden>Cancel search</button>
                 </section>
@@ -156,10 +161,14 @@
                         <label for="engine-pace">Time control</label>
                         <select id="engine-pace"></select>
                         <label for="engine-level">Opponent</label>
-                        <select id="engine-level"><option value="matched">Match my Elo</option><option value="custom">Custom Elo</option></select>
+                        <select id="engine-level"><option value="matched">Match my Elo</option><option value="custom">Custom Elo</option><option value="range">Choose Elo range</option></select>
                         <div id="engine-custom-field" hidden>
                             <label for="engine-elo">Custom Elo · Casual</label>
                             <input id="engine-elo" type="number" min="600" max="3190" value="1500" disabled required>
+                        </div>
+                        <div class="form-row" id="engine-range-field" hidden>
+                            <label>Minimum Stockfish Elo<input id="engine-min-elo" type="number" min="600" max="3190" value="1200" disabled required></label>
+                            <label>Maximum Stockfish Elo<input id="engine-max-elo" type="number" min="600" max="3190" value="1800" disabled required></label>
                         </div>
                         <label id="engine-rated-field"><input id="engine-rated" type="checkbox" checked> Rated</label>
                         <div id="engine-color-field" hidden>
@@ -222,7 +231,17 @@
                     <p id="game-control" class="game-control" hidden></p>
                     <p id="game-state" role="status"></p>
                     <p id="opening-clock" hidden></p>
+                    <button type="button" id="flip-board" hidden>
+                        <svg class="action-icon" aria-hidden="true"><use href="/assets/actions.svg#board"/></svg>Flip board
+                    </button>
                     <button type="button" id="premove-cancel" hidden>Cancel premove</button>
+                    <div id="confirm-board-move" class="game-extra" hidden>
+                        <p id="confirm-move-text" role="status"></p>
+                        <div class="actions">
+                            <button type="button" id="play-staged-move">Play this move</button>
+                            <button type="button" id="cancel-staged-move">Cancel move</button>
+                        </div>
+                    </div>
                     <form id="move-form" hidden>
                         <label for="move">Move</label>
                         <div class="form-row">
@@ -484,6 +503,11 @@
                         <label class="settings-row"><span>Start challenges as rated</span><input type="checkbox" name="rated"></label>
                         <label class="settings-row"><span>Enable premoves</span><input type="checkbox" name="premoves"></label>
                         <label class="settings-row"><span>Confirm before resigning</span><input type="checkbox" name="confirmResign"></label>
+                        <label class="settings-row"><span>Confirm board moves</span>
+                            <select name="moveConfirmation">
+                                <option value="never">Never</option><option value="daily">Daily games</option><option value="always">Always</option>
+                            </select>
+                        </label>
                     </fieldset>
                     <fieldset id="privacy-settings">
                         <legend>Privacy</legend>
@@ -508,6 +532,7 @@
                     <div class="settings-row">
                         <p id="active-sounds">Classic sounds</p>
                         <button type="button" id="classic-sounds" hidden>Use classic sounds</button>
+                        <button type="button" id="lichess-sounds">Use Lichess Piano</button>
                         <button type="button" id="preview-active-sounds">Preview</button>
                         <button type="button" id="clear-sounds">Mute</button>
                     </div>
@@ -544,6 +569,8 @@
                             <button type="submit">Search</button>
                         </form>
                         <ul class="people" id="community-sounds"></ul>
+                        <p id="community-sound-status" role="status"></p>
+                        <button type="button" id="retry-sounds" hidden>Retry catalog</button>
                         <button type="button" id="more-sounds" hidden>Show more</button>
                     </section>
                     <section id="my-sounds" aria-labelledby="my-sounds-title" hidden>

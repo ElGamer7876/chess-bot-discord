@@ -1,0 +1,9 @@
+Lichess Piano sound set by Enigmahack
+License: GNU Affero General Public License, version 3 or later.
+The source files are provided here unmodified.
+
+Files: Move.mp3, Capture.mp3, Check.mp3, Draw.mp3, Victory.mp3, Defeat.mp3.
+The upstream Checkmate.mp3 is an alias of Check.mp3.
+Source: https://github.com/lichess-org/lila/tree/f4d2e47b97d2d8b5432941bf781ce82d9137a208/public/sound/piano
+Upstream attribution and licensing: https://github.com/lichess-org/lila/blob/master/COPYING.md
+See LICENSE in this directory for the GNU Affero General Public License.

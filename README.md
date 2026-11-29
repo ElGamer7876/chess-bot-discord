@@ -35,6 +35,8 @@ Player profiles show per-category Elo and recent games at `/players/<uid>`. Sign
 
 Classic sounds play for moves, captures, checks, and game endings after you interact with the page. **Settings → Sounds** lets you adjust the volume, mute sounds, or import and build `.pckchess` files for this device or the community catalog. Version 1 is UTF-8 JSON with `format: "pckchess"`, `version: 1`, a name, a description, and a `sounds` map. The supported keys are `move`, `capture`, `check`, and `end`. Each value has a MIME `type` and base64 `data` for a WAV, Ogg, or MP3 clip up to 150 kB. The entire file is limited to 850 kB.
 
+**Settings → Sounds → Use Lichess Piano** uses Enigmahack’s original, AGPL-licensed Lichess Piano set. See the [sound credits](public/assets/sounds/lichess-piano/CREDITS.txt).
+
 **Quick pairing** matches players by time control and game type. Rated games assign colors at random. Casual players can request a color. Lobby counters count distinct human players in active games and current queue entries. In-game chat is shared only by the two players.
 
 Install the official [Stockfish 19](https://github.com/official-stockfish/Stockfish/releases/tag/sf_19) binary at `/srv/apps/chess-bot/engine/stockfish` or set `CHESS_ENGINE_PATH`. The matched opponent targets your current category Elo. Choose a custom strength for an unrated game. Stockfish analyzes reviewed positions after a game finishes. The engine is GPL-3.0; the corresponding source is available from its release.
@@ -43,6 +45,8 @@ Install the official [Stockfish 19](https://github.com/official-stockfish/Stockf
 
 In timed games the two opening moves use separate deadlines before the main clocks begin. Missing one of these deadlines aborts the game without changing Elo. Players can queue one premove in the Activity or web board. A game-start notice appears in the web interface and is sent by Discord DM when the player allows it and Discord accepts delivery.
 
+Use **Flip board** to change the viewing side. In **Settings → Game behavior**, choose whether to confirm moves played from the board in Daily games or in every game. Queued premoves still run automatically.
+
 Use `/chess continue` to find active games and pending challenges, or `/chess turn` to see the turn, clocks and last move. Players can decline a draw and request a rematch from Discord or the board. Casual rematches reverse the previous colors. Rated rematches draw colors at random.
 
 Fair play reports can be filed by participants in human games. The service keeps private engine-agreement signals from completed rated games for review. Set `FAIR_PLAY_REVIEWERS` to the comma-separated Discord IDs of authorized reviewers to expose `/api/fair-play/review` to those accounts.
@@ -50,6 +54,8 @@ Fair play reports can be filed by participants in human games. The service keeps
 **Chess TV** lists live human games between players with public profiles by time category. Anyone can follow the board, clocks, and move history. Spectators do not see the players’ chat.
 
 The public **Leaderboard** shows up to 50 players by Elo for each time category. Players appear after completing a rated game if their profile is public. Integrations can read it without signing in at `GET /api/leaderboard?mode=blitz`.
+
+Quick pairing offers an optional minimum and maximum opponent Elo. Each player’s range must allow the other player. For a game against Stockfish, specify a minimum and maximum Elo in the lobby or use `/chess bot minelo:1200 maxelo:1800`. The engine picks a value from the range once per game and that game is casual.
 
 Signed-in players can open another player’s profile to see their record against that opponent by time category and review up to ten recent matchups.
 

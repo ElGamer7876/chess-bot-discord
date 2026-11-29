@@ -4,7 +4,7 @@ const { randomBytes, createHmac, timingSafeEqual } = require('node:crypto');
 const { db, initialize, player, changeGame, readGame, recentGames, ratings, leaderboard, expireGames,
     accountSettings, updateSettings, publicProfile, friends, findPlayers, changeFriend, removeProfile } = require('./store.cjs');
 const { GameError } = require('./game.mjs');
-const { SOUND_PACK_TYPE, MAX_PACK_BYTES, parsePack, packFilename } = require('../public/sound-pack.mjs');
+const { SOUND_PACK_TYPE, MAX_PACK_BYTES, parsePack, validatePack, packFilename } = require('../public/sound-pack.mjs');
 const { listSoundPacks, soundPack, publishSoundPack, setSoundPackVisibility } = require('./sounds.cjs');
 const { lobbyCounts, lobbyAction } = require('./lobby.cjs');
 const { readChat, postChat } = require('./chat.cjs');
@@ -113,19 +113,21 @@ app.use((req, res, next) => {
     if (req.path.startsWith('/api/') || req.path.startsWith('/auth/')) res.set('Cache-Control', 'no-store');
     next();
 });
-app.use(express.json({ limit: '12kb' }));
-
-app.post('/api/sound-packs', express.raw({ type: SOUND_PACK_TYPE, limit: MAX_PACK_BYTES }), asyncRoute(async (req, res) => {
+app.post('/api/sound-packs',
+    express.json({ limit: MAX_PACK_BYTES }),
+    express.raw({ type: SOUND_PACK_TYPE, limit: MAX_PACK_BYTES }), asyncRoute(async (req, res) => {
     const user = await requireSession(req);
-    if (!Buffer.isBuffer(req.body)) throw new GameError('Upload a .pckchess file.');
+    if (!Buffer.isBuffer(req.body) && !req.is('application/json')) throw new GameError('Upload a .pckchess file.');
     let pack;
     try {
-        pack = parsePack(new TextDecoder('utf-8', { fatal: true }).decode(req.body));
+        pack = Buffer.isBuffer(req.body) ?
+            parsePack(new TextDecoder('utf-8', { fatal: true }).decode(req.body)) : validatePack(req.body);
     } catch (error) {
         throw new GameError(error.message);
     }
     res.status(201).json(await publishSoundPack(user.uid, pack));
 }));
+app.use(express.json({ limit: '12kb' }));
 
 app.get('/auth/login', (req, res) => {
     const state = randomBytes(32).toString('base64url');

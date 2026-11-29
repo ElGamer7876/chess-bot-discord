@@ -28,6 +28,8 @@ const data = new SlashCommandBuilder()
         .addStringOption(paceOption)
         .addBooleanOption(option => option.setName('rated').setDescription('Update your Elo against a matched opponent'))
         .addIntegerOption(option => option.setName('elo').setDescription('Custom Elo for a casual game').setMinValue(600).setMaxValue(3190))
+        .addIntegerOption(option => option.setName('minelo').setDescription('Minimum Elo for a casual range').setMinValue(600).setMaxValue(3190))
+        .addIntegerOption(option => option.setName('maxelo').setDescription('Maximum Elo for a casual range').setMinValue(600).setMaxValue(3190))
         .addStringOption(colorOption))
     .addSubcommand(command => command.setName('puzzles').setDescription('Open a new chess puzzle on the web or in the Activity'))
     .addSubcommand(command => idOption(command.setName('move').setDescription('Play a move'))
@@ -270,6 +272,8 @@ function setup(secret = configuredSecret()) {
                     rated: interaction.options.getBoolean('rated') ?? true,
                     color: interaction.options.getString('color') ?? 'random',
                     customElo: interaction.options.getInteger('elo') ?? undefined,
+                    minElo: interaction.options.getInteger('minelo') ?? undefined,
+                    maxElo: interaction.options.getInteger('maxelo') ?? undefined,
                 });
                 return await interaction.editReply(renderGame(game));
             }

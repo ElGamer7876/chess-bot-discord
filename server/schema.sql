@@ -64,6 +64,8 @@ CREATE TABLE IF NOT EXISTS lobby_queue (
 );
 
 CREATE INDEX IF NOT EXISTS lobby_queue_preset_idx ON lobby_queue (preset, rated, touched_at);
+ALTER TABLE lobby_queue ADD COLUMN IF NOT EXISTS min_elo integer;
+ALTER TABLE lobby_queue ADD COLUMN IF NOT EXISTS max_elo integer;
 
 CREATE TABLE IF NOT EXISTS game_messages (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

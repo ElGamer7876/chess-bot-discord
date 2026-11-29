@@ -33,22 +33,30 @@ async function lobbyAction(uid, input = {}) {
     }
     if (action === 'poll') {
         const { rows } = await db.query(`UPDATE lobby_queue SET touched_at = now() WHERE uid = $1
-            AND (game_id IS NOT NULL OR touched_at >= now() - ${activeWindow}) RETURNING preset, rated, color, game_id`, [uid]);
+            AND (game_id IS NOT NULL OR touched_at >= now() - ${activeWindow})
+            RETURNING preset, rated, color, game_id, min_elo AS "minElo", max_elo AS "maxElo"`, [uid]);
         if (!rows[0]) return {};
         return rows[0].game_id ? { game: rows[0].game_id } : lobbyAction(uid, { ...rows[0], action: 'join', polling: true });
     }
     if (action !== 'join' || !presetNames.includes(input.preset) || typeof input.rated !== 'boolean' ||
         !['white', 'black', 'random'].includes(input.color)) throw new GameError('Choose a time control and game type.');
     const { preset, rated } = input;
+    const minElo = input.minElo ?? null;
+    const maxElo = input.maxElo ?? null;
+    if ((minElo !== null || maxElo !== null) &&
+        (!Number.isInteger(minElo) || !Number.isInteger(maxElo) || minElo < 0 || maxElo > 5000 || minElo > maxElo)) {
+        throw new GameError('Choose a minimum and maximum Elo between 0 and 5000.');
+    }
     const color = rated ? 'random' : input.color;
     const control = timeControl({ preset });
     return transaction(async client => {
         await client.query('SELECT pg_advisory_xact_lock(2, 0)');
         const identity = await client.query("SELECT 1 FROM players WHERE uid = $1 AND discord_id NOT LIKE 'deleted:%' FOR KEY SHARE", [uid]);
         if (!identity.rowCount) throw new GameError('Sign in with Discord again.', 401);
-        const previous = (await client.query('SELECT game_id, preset, rated, color FROM lobby_queue WHERE uid = $1 FOR UPDATE', [uid])).rows[0];
+        const previous = (await client.query('SELECT game_id, preset, rated, color, min_elo, max_elo FROM lobby_queue WHERE uid = $1 FOR UPDATE', [uid])).rows[0];
         if (previous?.game_id) return { game: previous.game_id };
-        if (input.polling && (!previous || previous.preset !== preset || previous.rated !== rated || previous.color !== color)) return {};
+        if (input.polling && (!previous || previous.preset !== preset || previous.rated !== rated ||
+            previous.color !== color || previous.min_elo !== minElo || previous.max_elo !== maxElo)) return {};
         const { rows } = await client.query('SELECT elo FROM player_ratings WHERE uid = $1 AND category = $2', [uid, control.category]);
         const elo = rows[0]?.elo ?? 1500;
         const rival = (await client.query(`SELECT q.uid, q.color FROM lobby_queue q
@@ -56,16 +64,20 @@ async function lobbyAction(uid, input = {}) {
               AND q.game_id IS NULL AND q.touched_at >= now() - ${activeWindow}
               AND p.discord_id NOT LIKE 'deleted:%'
               AND ($4 = 'random' OR q.color = 'random' OR q.color <> $4)
-              AND (NOT $3 OR abs(q.elo - $5) <= LEAST(600, 200 + extract(epoch FROM now() - q.joined_at) * 10))
-            ORDER BY q.joined_at LIMIT 1 FOR UPDATE OF q`, [uid, preset, rated, color, elo])).rows[0];
+              AND (CASE WHEN $6::integer IS NOT NULL THEN q.elo BETWEEN $6 AND $7::integer
+                  ELSE NOT $3 OR abs(q.elo - $5) <= LEAST(600, 200 + extract(epoch FROM now() - q.joined_at) * 10) END)
+              AND (CASE WHEN q.min_elo IS NOT NULL THEN $5 BETWEEN q.min_elo AND q.max_elo
+                  ELSE NOT $3 OR abs(q.elo - $5) <= LEAST(600, 200 + extract(epoch FROM now() - q.joined_at) * 10) END)
+            ORDER BY q.joined_at LIMIT 1 FOR UPDATE OF q`, [uid, preset, rated, color, elo, minElo, maxElo])).rows[0];
         if (!rival) {
-            await client.query(`INSERT INTO lobby_queue (uid, preset, rated, color, elo) VALUES ($1, $2, $3, $4, $5)
+            await client.query(`INSERT INTO lobby_queue (uid, preset, rated, color, elo, min_elo, max_elo) VALUES ($1, $2, $3, $4, $5, $6, $7)
                 ON CONFLICT (uid) DO UPDATE SET preset = excluded.preset, rated = excluded.rated, elo = excluded.elo,
-                    color = excluded.color, touched_at = now(), joined_at = CASE
+                    color = excluded.color, min_elo = excluded.min_elo, max_elo = excluded.max_elo, touched_at = now(), joined_at = CASE
                         WHEN lobby_queue.preset = excluded.preset AND lobby_queue.rated = excluded.rated
+                        AND lobby_queue.min_elo IS NOT DISTINCT FROM excluded.min_elo AND lobby_queue.max_elo IS NOT DISTINCT FROM excluded.max_elo
                         AND lobby_queue.color = excluded.color AND lobby_queue.touched_at >= now() - ${activeWindow}
-                        THEN lobby_queue.joined_at ELSE now() END`, [uid, preset, rated, color, elo]);
-            return { waiting: preset };
+                        THEN lobby_queue.joined_at ELSE now() END`, [uid, preset, rated, color, elo, minElo, maxElo]);
+            return { waiting: preset, ...(minElo === null ? {} : { minElo, maxElo }) };
         }
         const chosen = color === 'random' && rival.color !== 'random' ?
             (rival.color === 'white' ? 'black' : 'white') : color;
