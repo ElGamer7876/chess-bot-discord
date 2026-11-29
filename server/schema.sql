@@ -100,6 +100,19 @@ CREATE TABLE IF NOT EXISTS game_notifications (
 CREATE INDEX IF NOT EXISTS game_notifications_uid_idx ON game_notifications (uid, game_id DESC) WHERE read_at IS NULL;
 CREATE INDEX IF NOT EXISTS game_notifications_delivery_idx ON game_notifications (game_id) WHERE dm_finished_at IS NULL;
 
+CREATE TABLE IF NOT EXISTS daily_notifications (
+    game_id bigint NOT NULL REFERENCES games(id),
+    uid bigint NOT NULL REFERENCES players(uid),
+    ply integer NOT NULL CHECK (ply >= 0),
+    kind text NOT NULL CHECK (kind IN ('turn', 'deadline')),
+    finished_at timestamptz,
+    lease_until timestamptz NOT NULL,
+    PRIMARY KEY (game_id, ply, kind)
+);
+
+CREATE INDEX IF NOT EXISTS games_active_daily_idx ON games (id)
+    WHERE state->>'status' = 'active' AND state->'control'->>'category' = 'daily' AND NOT (state ? 'engine');
+
 CREATE TABLE IF NOT EXISTS fair_play_reports (
     game_id bigint NOT NULL REFERENCES games(id),
     reporter_uid bigint NOT NULL REFERENCES players(uid),

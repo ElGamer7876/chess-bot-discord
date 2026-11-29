@@ -199,30 +199,39 @@ function setup(secret = configuredSecret()) {
         }
     }
 
+    async function deliverNotices(client, path) {
+        const notices = await request(path, {});
+        for (const notice of notices) {
+            let disposition = 'done';
+            const { game, uid, discord_id: discordId, color, opponent, ply, kind, deadline } = notice;
+            try {
+                const board = new ButtonBuilder().setLabel('Open board').setStyle(ButtonStyle.Link)
+                    .setURL(new URL('/games/' + game, site).href);
+                const name = safeName(opponent);
+                const end = 'Move by <t:' + Math.floor(Number(deadline) / 1000) + ':R>.';
+                const content = !kind ? 'Game #' + game + ' has started. You play ' + titleCase(color) + ' against ' + name + '.' :
+                    'Daily game #' + game + ' against ' + name + '. ' +
+                    (kind === 'deadline' ? 'Your time is running out. ' : 'It’s your turn. ') + end;
+                const key = kind ? [game, uid, ply, kind].join(':') : game + ':' + uid;
+                await client.users.send(discordId, {
+                    content, components: [new ActionRowBuilder().addComponents(board)], allowedMentions: noMentions,
+                    nonce: createHash('sha256').update(key).digest('hex').slice(0, 24), enforceNonce: true,
+                });
+            } catch (error) {
+                if (![50007, 10013].includes(Number(error.code))) disposition = 'retry';
+            }
+            await request(path + '/finish', { game, uid, ply, kind, disposition }).catch(() => {});
+        }
+    }
+
     async function notify(client) {
         if (!secret || noticesInFlight) return;
         noticesInFlight = true;
         try {
-            const notices = await request('/api/bot/notifications', {});
-            for (const notice of notices) {
-                let disposition = 'done';
-                const { game, uid, discord_id: discordId, color, opponent } = notice;
-                try {
-                    const board = new ButtonBuilder().setLabel('Open board').setStyle(ButtonStyle.Link)
-                        .setURL(new URL('/games/' + game, site).href);
-                    await client.users.send(discordId, {
-                        content: 'Game #' + game + ' has started. You play ' + titleCase(color) + ' against ' + safeName(opponent) + '.',
-                        components: [new ActionRowBuilder().addComponents(board)], allowedMentions: noMentions,
-                        nonce: createHash('sha256').update(game + ':' + uid).digest('hex').slice(0, 24),
-                        enforceNonce: true,
-                    });
-                } catch (error) {
-                    if (![50007, 10013].includes(Number(error.code))) disposition = 'retry';
-                }
-                await request('/api/bot/notifications/finish', { game, uid, disposition }).catch(() => {});
-            }
-        } catch {
-            // Leave the outbox intact until the next poll.
+            await Promise.allSettled([
+                deliverNotices(client, '/api/bot/notifications'),
+                deliverNotices(client, '/api/bot/notifications/daily'),
+            ]);
         } finally {
             noticesInFlight = false;
         }

@@ -49,6 +49,8 @@ Install the official [Stockfish 19](https://github.com/official-stockfish/Stockf
 
 In timed games the two opening moves use separate deadlines before the main clocks begin. Missing one of these deadlines aborts the game without changing Elo. Players can queue one premove in the Activity or web board. A game-start notice appears in the web interface and is sent by Discord DM when the player allows it and Discord accepts delivery.
 
+Enable **Discord reminders for Daily moves and deadlines** under **Settings → Privacy** to get a DM when it is your turn and, if the turn is still pending, one hour before the deadline.
+
 Use **Flip board** to change the viewing side. In **Settings → Game behavior**, choose whether to confirm moves played from the board in Daily games or in every game. Queued premoves still run automatically.
 
 Use `/chess continue` to find active games and pending challenges, or `/chess turn` to see the turn, clocks and last move. Players can decline a draw and request a rematch from Discord or the board. Casual rematches reverse the previous colors. Rated rematches draw colors at random.

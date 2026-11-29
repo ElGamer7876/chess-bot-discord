@@ -11,6 +11,7 @@ const { readChat, postChat } = require('./chat.cjs');
 const { engineAvailable, botGame, playEngineTurn, analyzeGame } = require('./engine.mjs');
 const { nextPuzzle, tryPuzzle } = require('./puzzles.mjs');
 const { webNotices, readNotice, leaseDiscordNotices, finishDiscordNotice } = require('./notifications.cjs');
+const { leaseDailyNotices, finishDailyNotice } = require('./daily-notices.cjs');
 const { reportFairPlay, scanFairPlayGame, fairPlayReview } = require('./fair-play.mjs');
 const { liveGames } = require('./tv.cjs');
 const { createOpenChallenge, openChallenge, changeOpenChallenge } = require('./open-challenges.cjs');
@@ -300,6 +301,11 @@ app.post('/api/bot/continue', asyncRoute(async (req, res) => {
 app.post('/api/bot/notifications', asyncRoute(async (_req, res) => res.json(await leaseDiscordNotices())));
 app.post('/api/bot/notifications/finish', asyncRoute(async (req, res) => {
     await finishDiscordNotice(req.body);
+    res.sendStatus(204);
+}));
+app.post('/api/bot/notifications/daily', asyncRoute(async (_req, res) => res.json(await leaseDailyNotices())));
+app.post('/api/bot/notifications/daily/finish', asyncRoute(async (req, res) => {
+    await finishDailyNotice(req.body);
     res.sendStatus(204);
 }));
 app.post('/api/bot/friends', asyncRoute(async (req, res) => {

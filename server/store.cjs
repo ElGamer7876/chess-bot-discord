@@ -288,6 +288,7 @@ const defaultPreferences = {
     discoverable: true, friendRequests: true, confirmResign: false, premoves: true, discordNotices: true,
     moveConfirmation: 'never',
     incomingChallenges: 'everyone',
+    dailyReminders: false,
 };
 
 async function accountSettings(uid) {
@@ -301,7 +302,7 @@ async function updateSettings(uid, input) {
     if (typeof bio !== 'string' || bio.length > 300 || bio.includes('\0')) throw new GameError('Use up to 300 characters for your bio.');
     const accepted = {};
     for (const key of Object.keys(defaultPreferences)) {
-        if (['moveConfirmation', 'incomingChallenges'].includes(key) && !Object.hasOwn(preferences || {}, key)) continue;
+        if (['moveConfirmation', 'incomingChallenges', 'dailyReminders'].includes(key) && !Object.hasOwn(preferences || {}, key)) continue;
         const value = Object.hasOwn(preferences || {}, key) ? preferences[key] : undefined;
         if (preferenceOptions[key] ? !preferenceOptions[key].includes(value) : typeof value !== 'boolean') {
             throw new GameError('Choose valid profile and game settings.');
@@ -430,6 +431,7 @@ async function removeProfile(identity) {
         await client.query('DELETE FROM game_messages WHERE sender_uid = $1', [identity.uid]);
         await client.query('DELETE FROM puzzle_attempts WHERE uid = $1', [identity.uid]);
         await client.query('DELETE FROM game_notifications WHERE uid = $1', [identity.uid]);
+        await client.query('DELETE FROM daily_notifications WHERE uid = $1', [identity.uid]);
         await client.query('DELETE FROM fair_play_reports WHERE reporter_uid = $1 OR player_uid = $1', [identity.uid]);
     });
 }
