@@ -9,7 +9,7 @@
     <script src="/theme.js?v=3"></script>
     <link rel="stylesheet" href="/styles.css?v=10">
     <link rel="stylesheet" href="/generated/board.css">
-    <script type="module" src="/app.js?v=14"></script>
+    <script type="module" src="/app.js?v=15"></script>
 </head>
 <body>
     <header class="top" id="top">
@@ -519,6 +519,11 @@
                         </div>
                         <label class="settings-row"><span>Appear in player search</span><input type="checkbox" name="discoverable"></label>
                         <label class="settings-row"><span>Accept incoming friend requests</span><input type="checkbox" name="friendRequests"></label>
+                        <label class="settings-row"><span>Accept direct challenges from</span>
+                            <select name="incomingChallenges">
+                                <option value="everyone">Everyone</option><option value="friends">Friends only</option><option value="nobody">Nobody</option>
+                            </select>
+                        </label>
                         <label class="settings-row"><span>Send me a Discord DM when a game starts</span><input type="checkbox" name="discordNotices"></label>
                         <p class="settings-help">Players in your existing friendships can still find you.</p>
                     </fieldset>

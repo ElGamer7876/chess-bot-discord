@@ -749,6 +749,7 @@ function fillSettings(data) {
     form.elements.namedItem('bio').value = data.bio;
     for (const [key, value] of Object.entries(data.preferences)) {
         const control = form.elements.namedItem(key);
+        if (!control) continue;
         if (control.type === 'checkbox') control.checked = value;
         else control.value = value;
     }
@@ -766,6 +767,7 @@ function setupSettings() {
         const values = new FormData(form);
         const preferences = {};
         for (const [key, value] of Object.entries(account.preferences)) {
+            if (!form.elements.namedItem(key)) continue;
             preferences[key] = typeof value === 'boolean' ? values.has(key) : values.get(key);
         }
         button.disabled = true;

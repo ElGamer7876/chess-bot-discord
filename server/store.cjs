@@ -140,6 +140,17 @@ async function recordStart(client, game, players) {
         ON CONFLICT DO NOTHING`, [game, players]);
 }
 
+async function checkChallengeRecipient(client, requester, recipient) {
+    const { rows } = await client.query(`SELECT COALESCE(preferences->>'incomingChallenges', 'everyone') AS policy,
+        EXISTS (SELECT 1 FROM friendships
+            WHERE first_uid = LEAST($1::bigint, $2::bigint) AND second_uid = GREATEST($1::bigint, $2::bigint) AND accepted) AS friend
+        FROM players WHERE uid = $2 AND discord_id ~ '^[0-9]{16,22}$'`, [requester, recipient]);
+    const target = rows[0];
+    if (!target || target.policy === 'nobody' || target.policy === 'friends' && !target.friend) {
+        throw new GameError('This player is not accepting challenges from you.', 403);
+    }
+}
+
 async function changeGame(actor, input, id) {
     if (!input || typeof input.requestId !== 'string' || !/^[\w-]{12,80}$/.test(input.requestId)) {
         throw new GameError('Invalid request ID.');
@@ -187,6 +198,7 @@ async function changeGame(actor, input, id) {
         if (operation === 'challenge') {
             if (input.rated !== undefined && typeof input.rated !== 'boolean') throw new GameError('Choose rated or casual.');
             const control = timeControl(input);
+            await checkChallengeRecipient(client, user.uid, rival.uid);
             game = await createGame(client, user.uid, rival.uid, control, {
                 rated: input.rated === true, color: input.color ?? 'white',
             });
@@ -206,8 +218,7 @@ async function changeGame(actor, input, id) {
             }
             if (!game) {
                 const opponent = wasWhite ? source.black_uid : source.white_uid;
-                const { rowCount } = await client.query("SELECT 1 FROM players WHERE uid = $1 AND discord_id NOT LIKE 'deleted:%'", [opponent]);
-                if (!rowCount) throw new GameError('Your previous opponent is unavailable.', 409);
+                await checkChallengeRecipient(client, user.uid, opponent);
                 game = await createGame(client, user.uid, opponent, source.state.control, {
                     rated: source.state.rated, color: wasWhite ? 'black' : 'white',
                 });
@@ -269,12 +280,14 @@ const preferenceOptions = {
     pace: presetNames,
     visibility: ['public', 'private'],
     moveConfirmation: ['never', 'daily', 'always'],
+    incomingChallenges: ['everyone', 'friends', 'nobody'],
 };
 const defaultPreferences = {
     theme: 'device', board: 'device', pace: 'rapid', visibility: 'public',
     coordinates: true, legalMoves: true, animation: true, rated: false,
     discoverable: true, friendRequests: true, confirmResign: false, premoves: true, discordNotices: true,
     moveConfirmation: 'never',
+    incomingChallenges: 'everyone',
 };
 
 async function accountSettings(uid) {
@@ -288,7 +301,7 @@ async function updateSettings(uid, input) {
     if (typeof bio !== 'string' || bio.length > 300 || bio.includes('\0')) throw new GameError('Use up to 300 characters for your bio.');
     const accepted = {};
     for (const key of Object.keys(defaultPreferences)) {
-        if (key === 'moveConfirmation' && !Object.hasOwn(preferences || {}, key)) continue;
+        if (['moveConfirmation', 'incomingChallenges'].includes(key) && !Object.hasOwn(preferences || {}, key)) continue;
         const value = Object.hasOwn(preferences || {}, key) ? preferences[key] : undefined;
         if (preferenceOptions[key] ? !preferenceOptions[key].includes(value) : typeof value !== 'boolean') {
             throw new GameError('Choose valid profile and game settings.');

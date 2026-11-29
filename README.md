@@ -31,6 +31,8 @@ Choose Bullet (1+0), Blitz (3+2), Rapid (10+5), Daily (one day for each move), o
 
 Find players by display name or UID under **Friends** or with `/chess friends search`. The recipient accepts the request in either client. Friends can then start a challenge from the web board.
 
+In **Settings → Privacy**, choose who can send direct challenges and rematches. The choice applies to the website, Activity, and Discord commands. Invitations already sent remain actionable until their deadline. Quick pairing uses the controls in its own panel.
+
 Player profiles show per-category Elo and recent games at `/players/<uid>`. Signed-in players can edit their bio, display and game preferences, profile visibility, search visibility, and friend request preferences under **Settings**.
 
 Classic sounds play for moves, captures, checks, and game endings after you interact with the page. **Settings → Sounds** lets you adjust the volume, mute sounds, or import and build `.pckchess` files for this device or the community catalog. Version 1 is UTF-8 JSON with `format: "pckchess"`, `version: 1`, a name, a description, and a `sounds` map. The supported keys are `move`, `capture`, `check`, and `end`. Each value has a MIME `type` and base64 `data` for a WAV, Ogg, or MP3 clip up to 150 kB. The entire file is limited to 850 kB.
