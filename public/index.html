@@ -9,7 +9,7 @@
     <script src="/theme.js?v=3"></script>
     <link rel="stylesheet" href="/styles.css?v=10">
     <link rel="stylesheet" href="/generated/board.css">
-    <script type="module" src="/app.js?v=15"></script>
+    <script type="module" src="/app.js?v=16"></script>
 </head>
 <body>
     <header class="top" id="top">
@@ -112,8 +112,11 @@
                 <section class="panel" id="challenge-panel" hidden>
                     <h2>Challenge a player</h2>
                     <form id="challenge">
-                        <label for="rival-uid">Your opponent’s UID</label>
-                        <input id="rival-uid" required inputmode="numeric" pattern="[1-9][0-9]{0,18}" placeholder="e.g. 1">
+                        <label><input id="challenge-open" type="checkbox"> Create an open link</label>
+                        <div id="challenge-rival">
+                            <label for="rival-uid">Your opponent’s UID</label>
+                            <input id="rival-uid" required inputmode="numeric" pattern="[1-9][0-9]{0,18}" placeholder="e.g. 1">
+                        </div>
                         <label for="challenge-pace">Time control</label>
                         <select id="challenge-pace">
                             <option value="bullet">Bullet · 1+0</option>
@@ -215,6 +218,21 @@
                     <ul class="people" id="friends"></ul>
                     <p class="error" id="friends-error" role="status"></p>
                 </section>
+            </div>
+        </section>
+        <section class="panel leaderboard" id="open-invitation" aria-labelledby="open-invitation-title" hidden>
+            <h1 id="open-invitation-title">Open challenge</h1>
+            <p id="open-invitation-details"></p>
+            <p id="open-invitation-status" role="status">Loading invitation…</p>
+            <div id="share-invitation" hidden>
+                <label for="invitation-link">Share this link</label>
+                <input id="invitation-link" type="url" readonly>
+            </div>
+            <div class="actions">
+                <a id="invitation-sign-in" hidden>Sign in with Discord</a>
+                <button type="button" id="join-invitation" hidden>Accept challenge</button>
+                <button type="button" id="cancel-invitation" hidden>Cancel challenge</button>
+                <a id="invitation-game" hidden>Open game</a>
             </div>
         </section>
         <section id="game" hidden>

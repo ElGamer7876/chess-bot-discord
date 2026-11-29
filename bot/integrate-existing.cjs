@@ -47,6 +47,7 @@ function integrate(source) {
 }
 
 function localize(source) {
+    source = source.replace('^chess:(accept|decline):[1-9][0-9]*$', '^chess:(?:(accept|decline):[1-9][0-9]*|invite_(?:accept|cancel):[a-f0-9]{32})$');
     const replacements = [
         [".setName('ayuda')", ".setName('help')"],
         [".setActivity('/ayuda'", ".setActivity('/help'"],

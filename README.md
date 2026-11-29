@@ -27,6 +27,8 @@ Player UIDs and game numbers start at 1 and are shared by the bot, Activity, and
 
 Use `/chess challenge` in Discord, or challenge a player by UID in the Activity or on the website. Direct challenges support a custom Daily clock of 1–14 days per move and casual games without a clock. Pending challenges and games you can continue appear in **My games**. The opponent can accept on the board or with `/chess accept`. New challenges expire after ten minutes, or one day for Daily and untimed challenges. Existing links to games remain valid.
 
+Choose **Create an open link** for an invitation you can share, or use `/chess openchallenge` to post one in Discord. The first signed-in player to accept starts the game. The creator can cancel an invitation while it is open.
+
 Choose Bullet (1+0), Blitz (3+2), Rapid (10+5), Daily (one day for each move), or a custom live clock. Custom live clocks are classified using the [Lichess time-control thresholds](https://lichess.org/faq#time-controls). Rated games use Elo with an initial rating of 1500 and a K-factor of 32 in each time category. Casual games and games created before ratings were introduced do not affect Elo.
 
 Find players by display name or UID under **Friends** or with `/chess friends search`. The recipient accepts the request in either client. Friends can then start a challenge from the web board.

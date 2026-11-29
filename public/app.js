@@ -11,6 +11,7 @@ const puzzlePath = /^\/puzzles\/?$/;
 const tvPath = /^\/tv\/?$/;
 const leaderboardPath = /^\/leaderboard\/?$/;
 const positionReviewPath = /^\/review\/?$/;
+const invitationPath = /^\/challenge\/([a-f0-9]{32})\/?$/;
 const activityParams = new URLSearchParams(location.search);
 const embedded = window.parent !== window && activityParams.has('frame_id');
 const activitySessionKey = 'chess-activity:' + (activityParams.get('instance_id') || activityParams.get('frame_id'));
@@ -36,6 +37,9 @@ let boardFlipped = false;
 let stagedMove;
 let renderedHistory = 0;
 let gameId;
+let invitationCode;
+let invitationBusy = false;
+let invitationVersion = 0;
 let routeVersion = 0;
 let routeTimers = [];
 let showLobbyFragment;
@@ -573,6 +577,12 @@ function choosePace(value) {
 function allowChallenges() {
     byId('challenge-panel').hidden = false;
     byId('sign-in-panel').hidden = true;
+    const link = byId('challenge-open');
+    link.addEventListener('change', () => {
+        byId('challenge-rival').hidden = byId('rival-uid').disabled = link.checked;
+        byId('challenge').querySelector('button[type=submit]').lastChild.textContent =
+            link.checked ? 'Create challenge link' : 'Send challenge';
+    });
     byId('challenge-pace').addEventListener('change', event => {
         challengeConfigured = true;
         choosePace(event.target.value);
@@ -589,11 +599,12 @@ function allowChallenges() {
         byId('challenge-error').textContent = '';
         const pace = byId('challenge-pace').value;
         const request = {
-            rivalUid: byId('rival-uid').value,
             rated: byId('challenge-rated').value === 'rated',
             color: byId('challenge-color').value,
             requestId: crypto.randomUUID(),
         };
+        const target = link.checked ? '/api/open-challenges' : '/api/games';
+        if (!link.checked) request.rivalUid = byId('rival-uid').value;
         if (pace === 'custom') Object.assign(request, {
             minutes: byId('challenge-minutes').valueAsNumber, increment: byId('challenge-increment').valueAsNumber,
         });
@@ -603,18 +614,64 @@ function allowChallenges() {
         try {
             let created;
             try {
-                created = await api('/api/games', request);
+                created = await api(target, request);
             } catch (error) {
                 if (!['TimeoutError', 'TypeError'].includes(error.name)) throw error;
-                created = await api('/api/games', request);
+                created = await api(target, request);
             }
-            navigate('/games/' + created.id);
+            navigate(created.code ? '/challenge/' + created.code : '/games/' + created.id);
         } catch (error) {
             byId('challenge-error').textContent = error.message;
         } finally {
             button.disabled = false;
         }
     });
+}
+
+function showInvitation(challenge) {
+    const open = challenge.status === 'open';
+    byId('open-invitation-details').textContent = challenge.creator + ' · ' + controlLabel(challenge.control) +
+        ' · ' + (challenge.rated ? 'Rated' : 'Casual');
+    byId('open-invitation-status').textContent = open ?
+        'Expires ' + new Date(challenge.expiresAt).toLocaleString() + '.' :
+        { accepted: 'The game has started.', cancelled: 'This challenge was canceled.', expired: 'This challenge has expired.' }[challenge.status];
+    byId('share-invitation').hidden = !open || !challenge.mine;
+    if (challenge.shareUrl) byId('invitation-link').value = challenge.shareUrl;
+    byId('invitation-sign-in').hidden = !open || !!profile || embedded;
+    byId('invitation-sign-in').href = '/auth/login?next=' + encodeURIComponent('/challenge/' + challenge.code);
+    byId('join-invitation').hidden = !open || !profile || challenge.mine;
+    byId('cancel-invitation').hidden = !open || !challenge.mine;
+    byId('invitation-game').hidden = !challenge.game;
+    if (challenge.game) byId('invitation-game').href = internalPath('/games/' + challenge.game);
+}
+
+async function loadInvitation() {
+    const code = invitationCode;
+    const version = invitationVersion;
+    if (!code || invitationBusy) return;
+    try {
+        const data = await api('/api/open-challenges/' + code);
+        if (code === invitationCode && version === invitationVersion && !invitationBusy) showInvitation(data);
+    } catch (error) {
+        if (code === invitationCode && version === invitationVersion) byId('open-invitation-status').textContent = error.message;
+    }
+}
+
+async function actOnInvitation(operation) {
+    const code = invitationCode;
+    if (!code || invitationBusy) return;
+    invitationBusy = true;
+    invitationVersion++;
+    try {
+        const data = await api('/api/open-challenges/' + code, { operation });
+        if (code !== invitationCode) return;
+        if (data.game && operation === 'accept') navigate('/games/' + data.game);
+        else showInvitation(data);
+    } catch (error) {
+        if (code === invitationCode) byId('open-invitation-status').textContent = error.message;
+    } finally {
+        invitationBusy = false;
+    }
 }
 
 let friendsSignature;
@@ -978,12 +1035,21 @@ function applyRoute() {
     const tvPage = tvPath.test(location.pathname);
     const leaderboardPage = leaderboardPath.test(location.pathname);
     const reviewPage = positionReviewPath.test(location.pathname);
+    const nextInvite = invitationPath.exec(location.pathname)?.[1];
+    if (nextInvite !== invitationCode) {
+        invitationVersion++;
+        invitationCode = nextInvite;
+        byId('open-invitation-details').textContent = '';
+        byId('open-invitation-status').textContent = 'Loading invitation…';
+        for (const id of ['share-invitation', 'invitation-sign-in', 'join-invitation', 'cancel-invitation', 'invitation-game']) byId(id).hidden = true;
+    }
     if (nextGame !== gameId) {
         routeVersion++;
         gameId = nextGame;
         resetGameView();
     }
-    byId('home').hidden = !!(statusPage || gameId || viewPlayer || settingsPage || puzzlePage || tvPage || leaderboardPage || reviewPage);
+    byId('home').hidden = !!(statusPage || gameId || viewPlayer || settingsPage || puzzlePage || tvPage || leaderboardPage || reviewPage || invitationCode);
+    byId('open-invitation').hidden = !invitationCode;
     byId('status').hidden = !statusPage;
     byId('game').hidden = !gameId;
     byId('player-profile').hidden = !viewPlayer;
@@ -998,6 +1064,9 @@ function applyRoute() {
     if (statusPage) {
         updateStatus();
         routeTimers.push(setInterval(updateStatus, 5000));
+    } else if (invitationCode) {
+        loadInvitation();
+        routeTimers.push(setInterval(loadInvitation, 2500));
     } else if (gameId) {
         getGame(!embedded || !!profile);
         routeTimers.push(setInterval(() => getGame(!embedded || !!profile), 1500), setInterval(updateClocks, 250));
@@ -1037,6 +1106,8 @@ async function initialize() {
     board(byId('preview-board'), startFen, false);
     lobbyViews();
     setupSettings();
+    byId('join-invitation').addEventListener('click', () => actOnInvitation('accept'));
+    byId('cancel-invitation').addEventListener('click', () => actOnInvitation('cancel'));
     byId('flip-board').addEventListener('click', () => {
         if (!game) return;
         boardFlipped = !boardFlipped;
@@ -1085,7 +1156,7 @@ async function initialize() {
             if (url.origin !== location.origin || !(url.pathname === '/' || statusPath.test(url.pathname) ||
                 gamePath.test(url.pathname) || playerPath.test(url.pathname) || settingsPath.test(url.pathname) ||
                 puzzlePath.test(url.pathname) || tvPath.test(url.pathname) || leaderboardPath.test(url.pathname) ||
-                positionReviewPath.test(url.pathname))) return;
+                positionReviewPath.test(url.pathname) || invitationPath.test(url.pathname))) return;
             event.preventDefault();
             navigate(url.pathname + url.hash);
         });

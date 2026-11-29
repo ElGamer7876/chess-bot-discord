@@ -123,6 +123,20 @@ CREATE TABLE IF NOT EXISTS game_requests (
     PRIMARY KEY (actor, request_id)
 );
 
+CREATE TABLE IF NOT EXISTS open_challenges (
+    code text PRIMARY KEY,
+    creator_uid bigint NOT NULL REFERENCES players(uid),
+    request_id text NOT NULL,
+    control jsonb NOT NULL,
+    rated boolean NOT NULL,
+    color text NOT NULL CHECK (color IN ('white', 'black', 'random')),
+    expires_at timestamptz NOT NULL,
+    cancelled_at timestamptz,
+    game_id bigint REFERENCES games(id),
+    accepted_by bigint REFERENCES players(uid),
+    UNIQUE (creator_uid, request_id)
+);
+
 CREATE TABLE IF NOT EXISTS service_heartbeats (
     service text PRIMARY KEY,
     connected boolean NOT NULL,

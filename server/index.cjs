@@ -13,6 +13,7 @@ const { nextPuzzle, tryPuzzle } = require('./puzzles.mjs');
 const { webNotices, readNotice, leaseDiscordNotices, finishDiscordNotice } = require('./notifications.cjs');
 const { reportFairPlay, scanFairPlayGame, fairPlayReview } = require('./fair-play.mjs');
 const { liveGames } = require('./tv.cjs');
+const { createOpenChallenge, openChallenge, changeOpenChallenge } = require('./open-challenges.cjs');
 
 const app = express();
 const root = join(__dirname, '..', 'public');
@@ -150,7 +151,8 @@ app.get('/auth/callback', asyncRoute(async (req, res) => {
 
 function safeReturn(path) {
     if (['/privacy', '/settings', '/puzzles', '/tv', '/leaderboard', '/review'].includes(path)) return path;
-    return typeof path === 'string' && /^\/(?:games|partidas|players)\/[1-9][0-9]{0,18}$/.test(path) ? path : '/';
+    return typeof path === 'string' && (/^\/(?:games|partidas|players)\/[1-9][0-9]{0,18}$/.test(path) ||
+        /^\/challenge\/[a-f0-9]{32}$/.test(path)) ? path : '/';
 }
 
 app.get('/api/config', (_req, res) => res.json({ clientId }));
@@ -242,6 +244,17 @@ app.post('/api/games', asyncRoute(async (req, res) => {
     const { rivalUid, minutes, increment, days, untimed, preset, rated, color, requestId } = req.body;
     res.status(201).json(await changeGame(user, { operation: 'challenge', rivalUid, minutes, increment, days, untimed, preset, rated, color, requestId }));
 }));
+app.post('/api/open-challenges', asyncRoute(async (req, res) => {
+    if (!req.is('application/json') || !req.body) throw new GameError('Enter a time control.');
+    res.status(201).json(await createOpenChallenge(await requireSession(req), req.body));
+}));
+app.get('/api/open-challenges/:code', asyncRoute(async (req, res) => {
+    const challenge = await openChallenge(req.params.code, (await optionalSession(req))?.uid);
+    res.json({ ...challenge, shareUrl: new URL('/challenge/' + challenge.code, origin).href });
+}));
+app.post('/api/open-challenges/:code', asyncRoute(async (req, res) => {
+    res.json(await changeOpenChallenge(await requireSession(req), req.params.code, req.body?.operation));
+}));
 app.get('/api/games/:id/chat', asyncRoute(async (req, res) => res.json(await readChat(req.params.id, (await requireSession(req)).uid))));
 app.post('/api/games/:id/chat', asyncRoute(async (req, res) => {
     const user = await requireSession(req);
@@ -308,6 +321,12 @@ app.post('/api/bot/game', asyncRoute(async (req, res) => {
     if (input.operation === 'challenge') return res.json(await changeGame(actor, input));
     res.json(await changeGame(actor, input, id));
 }));
+app.post('/api/bot/open-challenge', asyncRoute(async (req, res) => {
+    const { actor, operation, code, ...input } = req.body || {};
+    if (typeof actor?.name !== 'string') throw new GameError('Invalid Discord identity.');
+    if (operation === 'create') return res.status(201).json(await createOpenChallenge(actor, input));
+    res.json(await changeOpenChallenge(actor, code, operation));
+}));
 app.post('/api/bot/heartbeat', asyncRoute(async (req, res) => {
     if (typeof req.body?.connected !== 'boolean') throw new GameError('Invalid status.');
     await db.query(`INSERT INTO service_heartbeats (service, connected) VALUES ('discord', $1)
@@ -331,7 +350,7 @@ app.get('/api/status', asyncRoute(async (_req, res) => {
     res.json({ api: 'operational', database, bot, observedAt, checkedAt: new Date().toISOString() });
 }));
 
-app.get(['/games/:id', '/partidas/:id', '/settings', '/players/:uid', '/puzzles', '/tv', '/leaderboard', '/review'], (_req, res) => res.sendFile(join(root, 'index.html')));
+app.get(['/games/:id', '/partidas/:id', '/settings', '/players/:uid', '/puzzles', '/tv', '/leaderboard', '/review', '/challenge/:code'], (_req, res) => res.sendFile(join(root, 'index.html')));
 app.get('/status', (_req, res) => res.sendFile(join(root, 'index.html')));
 app.get(['/terms', '/terminos'], (_req, res) => res.sendFile(join(root, 'terminos.html')));
 app.get(['/conditions', '/condiciones'], (_req, res) => res.sendFile(join(root, 'condiciones.html')));

@@ -32,6 +32,10 @@ const data = new SlashCommandBuilder()
         .addIntegerOption(option => option.setName('maxelo').setDescription('Maximum Elo for a casual range').setMinValue(600).setMaxValue(3190))
         .addStringOption(colorOption))
     .addSubcommand(command => command.setName('puzzles').setDescription('Open a new chess puzzle on the web or in the Activity'))
+    .addSubcommand(command => command.setName('openchallenge').setDescription('Share an open challenge in this channel')
+        .addStringOption(paceOption)
+        .addBooleanOption(option => option.setName('rated').setDescription('Update Elo after the game'))
+        .addStringOption(colorOption))
     .addSubcommand(command => idOption(command.setName('move').setDescription('Play a move'))
         .addStringOption(option => option.setName('move').setDescription('Example: Nf3, g1f3, or a7a8q').setRequired(true).setMaxLength(30)))
     .addSubcommand(command => idOption(command.setName('position').setDescription('View the board and whose turn it is')))
@@ -137,6 +141,26 @@ function renderGame(game) {
     return { content, components, allowedMentions: noMentions };
 }
 
+function renderOpenChallenge(challenge) {
+    const { code, creator, status, control, rated, color, game } = challenge;
+    const url = new URL(game ? '/games/' + game : '/challenge/' + code, site);
+    const buttons = new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setLabel(game ? 'Open game' : 'Open invitation').setStyle(ButtonStyle.Link).setURL(url.href));
+    if (status === 'open') {
+        buttons.addComponents(
+            new ButtonBuilder().setCustomId('chess:invite_accept:' + code).setLabel('Accept').setStyle(ButtonStyle.Success),
+            new ButtonBuilder().setCustomId('chess:invite_cancel:' + code).setLabel('Cancel').setStyle(ButtonStyle.Secondary));
+    }
+    const pace = control.days ? control.days + 'd per move' : control.minutes + '+' + control.increment;
+    const timing = titleCase(control.category) + ' · ' + pace;
+    const seat = color === 'random' ? 'Random colors' : safeName(creator) + ' plays ' + color;
+    const message = game ? 'Game #' + game + ' has started.' : status === 'open' ?
+        timing + ' · ' + (rated ? 'Rated' : 'Casual') + ' · ' + seat + ' · Expires <t:' +
+            Math.floor(Date.parse(challenge.expiresAt) / 1000) + ':R>' : 'Challenge ' + status + '.';
+    return { content: '**Open challenge by ' + safeName(creator) + '**\n' + message,
+        components: [buttons], allowedMentions: noMentions };
+}
+
 function configuredSecret() {
     try {
         return readFileSync(join(__dirname, '.chess-bot-secret'), 'utf8').trim();
@@ -237,6 +261,22 @@ function setup(secret = configuredSecret()) {
         if (button) await interaction.deferReply({ flags: MessageFlags.Ephemeral });
         else await interaction.deferReply({ flags: social || ['profile', 'status', 'continue'].includes(command) ? MessageFlags.Ephemeral : undefined });
         try {
+            if (command === 'openchallenge' || button && interaction.customId.startsWith('chess:invite_')) {
+                const [, action, code] = button ? interaction.customId.split(':') : [];
+                const payload = { actor: actor(interaction.user), code,
+                    operation: button ? action.slice('invite_'.length) : 'create' };
+                if (!button) Object.assign(payload, {
+                    preset: interaction.options.getString('pace') ?? 'rapid', requestId: interaction.id,
+                    rated: interaction.options.getBoolean('rated') ?? false,
+                    color: interaction.options.getString('color') ?? 'random',
+                });
+                const challenge = await request('/api/bot/open-challenge', payload);
+                const message = renderOpenChallenge(challenge);
+                if (!button) return await interaction.editReply(message);
+                await interaction.message.edit(message).catch(() => {});
+                return await interaction.editReply(challenge.game ? 'Your game has started: ' +
+                    new URL('/games/' + challenge.game, site).href : 'The challenge was canceled.');
+            }
             if (social) {
                 const result = await request('/api/bot/friends', {
                     actor: actor(interaction.user), operation: command,
