@@ -8,6 +8,8 @@ const db = new Pool({ connectionString: process.env.DATABASE_URL, connectionTime
 db.on('error', error => console.error('PostgreSQL:', error.message));
 
 const gameQuery = `SELECT g.*, w.name AS white_name, b.name AS black_name,
+    w.discord_id ~ '^[0-9]{16,22}$' AND w.preferences->>'visibility' IS DISTINCT FROM 'private' AS white_profile_visible,
+    b.discord_id ~ '^[0-9]{16,22}$' AND b.preferences->>'visibility' IS DISTINCT FROM 'private' AS black_profile_visible,
     COALESCE(wr.elo, 1500) AS white_elo, COALESCE(br.elo, 1500) AS black_elo
     FROM games g JOIN players w ON w.uid = g.white_uid JOIN players b ON b.uid = g.black_uid
     LEFT JOIN player_ratings wr ON wr.uid = g.white_uid AND wr.category = g.state->'control'->>'category'

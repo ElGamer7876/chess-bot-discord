@@ -1,6 +1,6 @@
 const byId = id => document.getElementById(id);
 
-export function createTv({ api, clock, boardLibrary, renderSquares, internalPath, controlLabel }) {
+export function createTv({ api, clock, boardLibrary, renderSquares, internalPath, controlLabel, showPlayerName }) {
     let active = false;
     let featured;
     let remoteBoard;
@@ -57,7 +57,7 @@ export function createTv({ api, clock, boardLibrary, renderSquares, internalPath
         }
         for (const side of ['white', 'black']) {
             const player = byId('tv-' + side);
-            player.querySelector('.player-name').textContent = data[side].name;
+            showPlayerName(player.querySelector('.player-name'), data[side]);
             player.querySelector('.player-rating').textContent = data.control ? data[side].elo : '';
         }
         byId('tv-status').textContent = data.result ? data.result + ' · ' + data.reason :

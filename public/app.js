@@ -335,7 +335,7 @@ function showGame(data) {
     control.hidden = !data.control;
     if (data.control) control.textContent = controlLabel(data.control) + ' · ' + (data.rated ? 'Rated' : 'Casual');
     for (const side of ['white', 'black']) {
-        byId(side).querySelector('.player-name').textContent = data[side].name;
+        showPlayerName(byId(side).querySelector('.player-name'), data[side]);
         const rating = data.ratings?.[side];
         const delta = rating ? rating.after - rating.before : 0;
         byId(side).querySelector('.player-rating').textContent = !data.control || data.control.untimed || data[side].elo === undefined ?
@@ -380,6 +380,20 @@ function showGame(data) {
     updateClocks();
     playModes?.onGame(data, participant);
     firePremove();
+}
+
+function showPlayerName(container, player) {
+    const link = container.firstElementChild;
+    if (!player.profileVisible) {
+        if (link || container.textContent !== player.name) container.textContent = player.name;
+        return;
+    }
+    const href = internalPath('/players/' + player.uid);
+    if (link?.getAttribute('href') === href && link.textContent === player.name) return;
+    const profileLink = document.createElement('a');
+    profileLink.href = href;
+    profileLink.textContent = player.name;
+    container.replaceChildren(profileLink);
 }
 
 function updateReviewControls() {
@@ -1181,8 +1195,8 @@ async function initialize() {
     import('/position-review.js?v=1').then(({ createPositionReview }) => {
         positionReview = createPositionReview({ boardLibrary: () => boardLibrary, renderSquares: board });
     }).catch(() => { byId('import-feedback').textContent = 'Review could not load. Reload and try again.'; });
-    import('/tv.js?v=1').then(({ createTv }) => {
-        tv = createTv({ api, clock, boardLibrary: () => boardLibrary, renderSquares: board, internalPath, controlLabel });
+    import('/tv.js?v=2').then(({ createTv }) => {
+        tv = createTv({ api, clock, boardLibrary: () => boardLibrary, renderSquares: board, internalPath, controlLabel, showPlayerName });
         tv.setActive(tvPath.test(location.pathname));
     }).catch(() => { byId('tv-status').textContent = 'Chess TV could not load. Reload and try again.'; });
     import('/play-modes.js?v=3').then(({ createPlayModes }) => {

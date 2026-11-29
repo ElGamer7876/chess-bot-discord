@@ -236,9 +236,9 @@ function snapshot(game, now, current = position(game.state)) {
     extend(pgn.moves, state.history.map(san => ({ san })));
     const activeClock = state.status === 'active' ? clockKey(chess) : null;
     return {
-        id: game.id, white: { uid: game.white_uid, name: game.white_name, elo: state.ratings?.white.before ??
+        id: game.id, white: { uid: game.white_uid, name: game.white_name, profileVisible: game.white_profile_visible === true, elo: state.ratings?.white.before ??
             (state.engine?.uid === game.white_uid ? state.engine.elo : game.white_elo) },
-        black: { uid: game.black_uid, name: game.black_name, elo: state.ratings?.black.before ??
+        black: { uid: game.black_uid, name: game.black_name, profileVisible: game.black_profile_visible === true, elo: state.ratings?.black.before ??
             (state.engine?.uid === game.black_uid ? state.engine.elo : game.black_elo) },
         status: state.status, result: state.result, reason: legacyReasons[state.reason] || state.reason, drawOffer: state.drawOffer,
         control: state.control || null, rated: state.rated === true, ratings: state.ratings || null,
