@@ -12,6 +12,8 @@ const paceOption = option => option.setName('pace').setDescription('Choose a tim
     .addChoices(...['Bullet', 'Blitz', 'Rapid', 'Daily'].map(name => ({ name, value: name.toLowerCase() })));
 const colorOption = option => option.setName('color').setDescription('Your color in a casual game')
     .addChoices({ name: 'White', value: 'white' }, { name: 'Black', value: 'black' }, { name: 'Random', value: 'random' });
+const variantOption = option => option.setName('variant').setDescription('Choose standard chess or casual Giveaway')
+    .addChoices({ name: 'Standard', value: 'standard' }, { name: 'Giveaway', value: 'giveaway' });
 const data = new SlashCommandBuilder()
     .setName('chess')
     .setDescription('Play and view chess games')
@@ -23,6 +25,7 @@ const data = new SlashCommandBuilder()
         .addIntegerOption(option => option.setName('days').setDescription('Days per move for a custom Daily game').setMinValue(1).setMaxValue(14))
         .addBooleanOption(option => option.setName('untimed').setDescription('Play a casual game without a clock'))
         .addBooleanOption(option => option.setName('rated').setDescription('Update each player’s Elo after the game'))
+        .addStringOption(variantOption)
         .addStringOption(colorOption))
     .addSubcommand(command => command.setName('bot').setDescription('Play against Stockfish 19')
         .addStringOption(paceOption)
@@ -35,6 +38,7 @@ const data = new SlashCommandBuilder()
     .addSubcommand(command => command.setName('openchallenge').setDescription('Share an open challenge in this channel')
         .addStringOption(paceOption)
         .addBooleanOption(option => option.setName('rated').setDescription('Update Elo after the game'))
+        .addStringOption(variantOption)
         .addStringOption(colorOption))
     .addSubcommand(command => idOption(command.setName('move').setDescription('Play a move'))
         .addStringOption(option => option.setName('move').setDescription('Example: Nf3, g1f3, or a7a8q').setRequired(true).setMaxLength(30)))
@@ -57,7 +61,7 @@ const data = new SlashCommandBuilder()
         group.setName('friends').setDescription('Search for players and manage friends')
             .addSubcommand(command => command.setName('list').setDescription('Show your friends and pending requests'))
             .addSubcommand(command => command.setName('search').setDescription('Find a player')
-                .addStringOption(option => option.setName('query').setDescription('Display name or chess UID').setRequired(true).setMaxLength(100)));
+                .addStringOption(option => option.setName('query').setDescription('@username, display name or chess UID').setRequired(true).setMaxLength(100)));
         for (const [name, label] of [['request', 'Send a friend request'], ['accept', 'Accept an incoming request'],
             ['remove', 'Remove a friend or dismiss a request']]) {
             group.addSubcommand(command => command.setName(name).setDescription(label)
@@ -132,6 +136,7 @@ function renderGame(game) {
     };
     const content = [
         '**Game #' + game.id + '** · ' + state,
+        ...(game.variant === 'giveaway' ? ['Giveaway · Captures are mandatory'] : []),
         ...(control?.untimed ? ['No clock · Casual'] : control ? [titleCase(control.category) + ' · ' + (control.days ?
             control.days + 'd per move' : control.minutes + '+' + control.increment) + ' · ' + (game.rated ? 'Rated' : 'Casual')] : []),
         playerLine('white', 'White'),
@@ -152,7 +157,8 @@ function renderOpenChallenge(challenge) {
             new ButtonBuilder().setCustomId('chess:invite_cancel:' + code).setLabel('Cancel').setStyle(ButtonStyle.Secondary));
     }
     const pace = control.days ? control.days + 'd per move' : control.minutes + '+' + control.increment;
-    const timing = titleCase(control.category) + ' · ' + pace;
+    const timing = (challenge.variant === 'giveaway' ? 'Giveaway · ' : '') +
+        (control.untimed ? 'No clock' : titleCase(control.category) + ' · ' + pace);
     const seat = color === 'random' ? 'Random colors' : safeName(creator) + ' plays ' + color;
     const message = game ? 'Game #' + game + ' has started.' : status === 'open' ?
         timing + ' · ' + (rated ? 'Rated' : 'Casual') + ' · ' + seat + ' · Expires <t:' +
@@ -278,6 +284,7 @@ function setup(secret = configuredSecret()) {
                     preset: interaction.options.getString('pace') ?? 'rapid', requestId: interaction.id,
                     rated: interaction.options.getBoolean('rated') ?? false,
                     color: interaction.options.getString('color') ?? 'random',
+                    variant: interaction.options.getString('variant') ?? undefined,
                 });
                 const challenge = await request('/api/bot/open-challenge', payload);
                 const message = renderOpenChallenge(challenge);
@@ -293,7 +300,7 @@ function setup(secret = configuredSecret()) {
                 });
                 const relationships = { friend: 'Friend', incoming: 'Incoming request', outgoing: 'Request sent' };
                 const content = Array.isArray(result) ? result.slice(0, 12).map(item =>
-                    safeName(item.name) + ' · UID ' + item.uid +
+                    safeName(item.name) + (item.username ? ' · `@' + item.username + '`' : '') + ' · UID ' + item.uid +
                     (item.relationship ? ' · ' + relationships[item.relationship] : '')).join('\n') +
                     (result.length > 12 ? '\nSee more on the web board.' : '') : 'Friend list updated.';
                 return await interaction.editReply({ content: content || 'No players found.', allowedMentions: noMentions });
@@ -301,7 +308,8 @@ function setup(secret = configuredSecret()) {
             if (command === 'profile') {
                 const profile = await request('/api/bot/profile', { actor: actor(interaction.user) });
                 const elo = profile.ratings?.map(item => titleCase(item.category) + ': **' + item.elo + '**').join(' · ');
-                return await interaction.editReply('Your chess UID is **' + profile.uid + '**.' + (elo ? '\n' + elo : ''));
+                const handle = profile.username ? '`@' + profile.username + '` · ' : '';
+                return await interaction.editReply(handle + 'Chess UID **' + profile.uid + '**' + (elo ? '\n' + elo : ''));
             }
             if (command === 'continue') {
                 const games = await request('/api/bot/continue', { actor: actor(interaction.user) });
@@ -347,6 +355,7 @@ function setup(secret = configuredSecret()) {
                 Object.assign(payload, {
                     ...timing, rival: actor(target), rated: interaction.options.getBoolean('rated') ?? false,
                     color: interaction.options.getString('color') ?? 'white',
+                    variant: interaction.options.getString('variant') ?? undefined,
                 });
             }
             if (command === 'move') payload.move = interaction.options.getString('move', true);

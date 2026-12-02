@@ -114,7 +114,7 @@ function selectSquare(square, piece, ownColor) {
         selection = null;
     }
     const destinations = selection && account?.preferences.legalMoves !== false ?
-        boardLibrary?.boardSettings(game.fen, true).movable.dests.get(selection) : null;
+        boardLibrary?.boardSettings(game.fen, true, game.variant).movable.dests.get(selection) : null;
     for (const button of byId('board').children) {
         button.setAttribute('aria-pressed', String(button.dataset.square === selection));
         button.toggleAttribute('data-legal', !!destinations?.includes(button.dataset.square));
@@ -196,7 +196,7 @@ function renderLichessBoard(position) {
         fen: position.fen,
         lastMove: position.lastMove || [],
         orientation: boardOrientation(),
-        ...boardLibrary.boardSettings(position.fen, canMove() && !sending),
+        ...boardLibrary.boardSettings(position.fen, canMove() && !sending, game.variant),
         premovable: {
             enabled: !!canPremove(),
             events: {
@@ -225,7 +225,7 @@ async function loadChessground() {
     const root = document.documentElement;
     root.dataset.boardFallback = '';
     try {
-        boardLibrary = await import('/generated/board.js?v=2');
+        boardLibrary = await import('/generated/board.js?v=3');
         delete root.dataset.boardFallback;
         boardLibrary.Chessground(byId('preview-lichess'), { fen: startFen, viewOnly: true, drawable: { enabled: false } });
         if (game) showGame(game);
@@ -295,7 +295,7 @@ function showGame(data) {
     if (boardKey !== nextKey) {
         selection = null;
         try {
-            const position = reviewPly === null ? data : boardLibrary.reviewPosition(data.history, reviewPly);
+            const position = reviewPly === null ? data : boardLibrary.reviewPosition(data.history, reviewPly, data.variant);
             board(byId('board'), position.fen, true, { flipped: boardFlipped });
             renderLichessBoard(position);
         } catch {
@@ -333,7 +333,11 @@ function showGame(data) {
     byId('game-panel').dataset.orientation = boardOrientation();
     const control = byId('game-control');
     control.hidden = !data.control;
-    if (data.control) control.textContent = controlLabel(data.control) + ' · ' + (data.rated ? 'Rated' : 'Casual');
+    if (data.control) control.textContent = (data.variant === 'giveaway' ? 'Giveaway · ' : '') +
+        controlLabel(data.control) + ' · ' + (data.rated ? 'Rated' : 'Casual');
+    const kingPromotion = byId('promotion').querySelector('[value=k]');
+    kingPromotion.hidden = kingPromotion.disabled = data.variant !== 'giveaway';
+    if (kingPromotion.disabled && byId('promotion').value === 'k') byId('promotion').value = 'q';
     for (const side of ['white', 'black']) {
         showPlayerName(byId(side).querySelector('.player-name'), data[side]);
         const rating = data.ratings?.[side];
@@ -583,7 +587,7 @@ function choosePace(value) {
     const daily = value === 'custom-daily';
     byId('custom-daily-clock').hidden = byId('challenge-days').disabled = !daily;
     const rated = byId('challenge-rated');
-    rated.disabled = value === 'untimed';
+    rated.disabled = value === 'untimed' || byId('challenge-variant').value === 'giveaway';
     if (rated.disabled) rated.value = 'casual';
     byId('challenge-color-field').hidden = rated.value === 'rated';
 }
@@ -592,6 +596,10 @@ function allowChallenges() {
     byId('challenge-panel').hidden = false;
     byId('sign-in-panel').hidden = true;
     const link = byId('challenge-open');
+    byId('challenge-variant').addEventListener('change', event => {
+        byId('giveaway-rules').hidden = event.target.value !== 'giveaway';
+        choosePace(byId('challenge-pace').value);
+    });
     link.addEventListener('change', () => {
         byId('challenge-rival').hidden = byId('rival-uid').disabled = link.checked;
         byId('challenge').querySelector('button[type=submit]').lastChild.textContent =
@@ -614,6 +622,7 @@ function allowChallenges() {
         const pace = byId('challenge-pace').value;
         const request = {
             rated: byId('challenge-rated').value === 'rated',
+            variant: byId('challenge-variant').value,
             color: byId('challenge-color').value,
             requestId: crypto.randomUUID(),
         };
@@ -644,7 +653,8 @@ function allowChallenges() {
 
 function showInvitation(challenge) {
     const open = challenge.status === 'open';
-    byId('open-invitation-details').textContent = challenge.creator + ' · ' + controlLabel(challenge.control) +
+    byId('open-invitation-details').textContent = challenge.creator + ' · ' +
+        (challenge.variant === 'giveaway' ? 'Giveaway · ' : '') + controlLabel(challenge.control) +
         ' · ' + (challenge.rated ? 'Rated' : 'Casual');
     byId('open-invitation-status').textContent = open ?
         'Expires ' + new Date(challenge.expiresAt).toLocaleString() + '.' :
@@ -691,6 +701,12 @@ async function actOnInvitation(operation) {
 let friendsSignature;
 let friendsSearch = '';
 let socialBusy = false;
+const relationshipLabels = { friend: 'Friend', outgoing: 'Request sent', incoming: 'Incoming request' };
+const friendshipActions = {
+    friend: [['Remove friend', 'remove']],
+    incoming: [['Accept', 'accept'], ['Decline', 'remove']],
+    outgoing: [['Cancel request', 'remove']],
+};
 
 function peopleList(container, people, emptyText) {
     const rows = people.map(person => {
@@ -699,25 +715,26 @@ function peopleList(container, people, emptyText) {
         identity.className = 'person-identity';
         const name = document.createElement('a');
         const info = document.createElement('small');
-        const statuses = { friend: 'Friend', outgoing: 'Request sent', incoming: 'Incoming request' };
         name.textContent = person.name;
         name.href = internalPath('/players/' + person.uid);
-        info.textContent = 'UID ' + person.uid + (person.relationship ? ' · ' + statuses[person.relationship] : '');
+        info.textContent = (person.username ? '@' + person.username + ' · ' : '') +
+            'UID ' + person.uid + (person.relationship ? ' · ' + relationshipLabels[person.relationship] : '');
         identity.append(name, info);
         const actions = document.createElement('div');
         actions.className = 'person-actions';
-        const choices = {
-            friend: [['Challenge', 'challenge'], ['Remove', 'remove']],
-            incoming: [['Accept', 'accept'], ['Decline', 'remove']],
-            outgoing: [['Cancel request', 'remove']],
-        };
-        for (const [label, operation] of choices[person.relationship] || [['Add friend', 'request']]) {
+        const options = friendshipActions[person.relationship] || [['Add friend', 'request']];
+        for (const [label, operation] of person.relationship === 'friend' ? [['Challenge', 'challenge'], ...options] : options) {
             const button = document.createElement('button');
             button.type = 'button';
             button.textContent = label;
             button.setAttribute('aria-label', label + ' · ' + person.name);
             button.addEventListener('click', () => {
                 if (operation === 'challenge') {
+                    const linkMode = byId('challenge-open');
+                    if (linkMode.checked) {
+                        linkMode.checked = false;
+                        linkMode.dispatchEvent(new Event('change'));
+                    }
                     byId('rival-uid').value = person.uid;
                     byId('challenge-pace').focus();
                     return;
@@ -773,7 +790,8 @@ function showRatings(container, ratings) {
         const value = document.createElement('dd');
         category.textContent = titleCase(rating.category);
         value.textContent = rating.elo;
-        value.title = rating.played + ' rated games';
+        if (rating.played < 20) value.textContent += '?';
+        value.title = rating.played + ' rated games' + (rating.played < 20 ? ' · Provisional rating' : '');
         row.append(category, value);
         return row;
     }));
@@ -806,6 +824,7 @@ function showSettings() {
     const note = byId('settings-message');
     const form = byId('settings-form');
     form.hidden = !account;
+    byId('username-form').hidden = !profile;
     note.hidden = !!account;
     if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView({ block: 'start' });
     if (!account) {
@@ -830,6 +849,22 @@ function setupSettings() {
     const form = byId('settings-form');
     byId('settings-pace').replaceChildren(...Array.from(byId('challenge-pace').options)
         .filter(option => !['custom', 'custom-daily', 'untimed'].includes(option.value)).map(option => option.cloneNode(true)));
+    byId('username-form').addEventListener('submit', async event => {
+        event.preventDefault();
+        const button = event.currentTarget.querySelector('button');
+        const input = byId('settings-username');
+        const feedback = byId('username-feedback');
+        button.disabled = true;
+        try {
+            const data = await api('/api/me/username', { username: input.value });
+            profile.username = input.value = data.username;
+            feedback.textContent = 'Username saved.';
+        } catch (error) {
+            feedback.textContent = error.message;
+        } finally {
+            button.disabled = false;
+        }
+    });
     form.addEventListener('submit', async event => {
         event.preventDefault();
         if (!account) return;
@@ -857,6 +892,37 @@ function setupSettings() {
 }
 
 let playerRequest = 0;
+
+function showProfileFriendship(uid, friendship) {
+    const container = byId('profile-friendship');
+    const feedback = byId('profile-friendship-error');
+    const choices = friendshipActions[friendship?.relationship] ?? (friendship?.canRequest ? [['Add friend', 'request']] : []);
+    if (!choices.length) return;
+    const label = document.createElement('span');
+    label.textContent = relationshipLabels[friendship.relationship] ?? '';
+    container.replaceChildren(label, ...choices.map(([title, operation]) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = title;
+        button.addEventListener('click', async () => {
+            if (socialBusy) return;
+            socialBusy = button.disabled = true;
+            feedback.textContent = '';
+            try {
+                await api('/api/friends/' + uid, { operation });
+                if (playerPath.exec(location.pathname)?.[1] === uid) await displayProfile(uid);
+                await updateFriends().catch(() => {});
+                if (friendsSearch) await searchFriends(friendsSearch).catch(() => {});
+            } catch (error) {
+                if (playerPath.exec(location.pathname)?.[1] === uid) feedback.textContent = error.message;
+            } finally {
+                socialBusy = button.disabled = false;
+            }
+        });
+        return button;
+    }));
+    container.hidden = false;
+}
 
 function showSharedGames(record) {
     const panel = byId('head-to-head');
@@ -894,11 +960,13 @@ async function displayProfile(uid) {
     note.textContent = 'Loading profile…';
     record.hidden = bio.hidden = edit.hidden = games.hidden = true;
     byId('head-to-head').hidden = true;
+    byId('profile-friendship').hidden = true;
+    byId('profile-friendship-error').textContent = '';
     try {
         const data = await api('/api/players/' + uid);
         if (request !== playerRequest) return;
         byId('profile-name').textContent = data.name;
-        byId('profile-uid').textContent = 'UID ' + data.uid;
+        byId('profile-uid').textContent = (data.username ? '@' + data.username + ' · ' : '') + 'UID ' + data.uid;
         bio.textContent = data.bio;
         bio.hidden = !data.bio;
         edit.hidden = profile?.uid !== data.uid;
@@ -915,6 +983,7 @@ async function displayProfile(uid) {
         note.hidden = true;
         showRatings(byId('profile-ratings'), data.ratings);
         showSharedGames(data.headToHead);
+        showProfileFriendship(uid, data.friendship);
         displayRecent(byId('profile-games'), data.games, 'No games to show.');
     } catch (error) {
         if (request === playerRequest) note.textContent = error.message;
@@ -1192,14 +1261,14 @@ async function initialize() {
         act('move', byId('move').value);
     });
     void loadChessground();
-    import('/position-review.js?v=1').then(({ createPositionReview }) => {
-        positionReview = createPositionReview({ boardLibrary: () => boardLibrary, renderSquares: board });
+    import('/position-review.js?v=2').then(({ createPositionReview }) => {
+        positionReview = createPositionReview({ boardLibrary: () => boardLibrary, renderSquares: board, api, signedIn: () => !!profile });
     }).catch(() => { byId('import-feedback').textContent = 'Review could not load. Reload and try again.'; });
     import('/tv.js?v=2').then(({ createTv }) => {
         tv = createTv({ api, clock, boardLibrary: () => boardLibrary, renderSquares: board, internalPath, controlLabel, showPlayerName });
         tv.setActive(tvPath.test(location.pathname));
     }).catch(() => { byId('tv-status').textContent = 'Chess TV could not load. Reload and try again.'; });
-    import('/play-modes.js?v=3').then(({ createPlayModes }) => {
+    import('/play-modes.js?v=4').then(({ createPlayModes }) => {
         playModes = createPlayModes({
             api, navigate, signedIn: () => !!profile, gameState: () => ({ game, reviewPly }),
             boardLibrary: () => boardLibrary, renderSquares: board, promotionMove,
@@ -1221,6 +1290,7 @@ async function initialize() {
     }
     try {
         profile = embedded ? await activityProfile() : await api('/api/me');
+        byId('settings-username').value = profile.username || '';
         byId('login').hidden = byId('top-login').hidden = byId('activity-login').hidden = true;
         byId('profile').textContent = profile.name + ' · UID ' + profile.uid;
         byId('profile').href = internalPath('/players/' + profile.uid);

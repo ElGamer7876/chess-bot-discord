@@ -9,7 +9,7 @@
     <script src="/theme.js?v=3"></script>
     <link rel="stylesheet" href="/styles.css?v=10">
     <link rel="stylesheet" href="/generated/board.css">
-    <script type="module" src="/app.js?v=18"></script>
+    <script type="module" src="/app.js?v=20"></script>
 </head>
 <body>
     <header class="top" id="top">
@@ -19,7 +19,7 @@
                 <a href="/#my-games" id="games-link">My games</a>
                 <a href="/#friends-panel" id="friends-link" hidden>Friends</a>
                 <a href="/puzzles">Puzzles</a>
-                <a href="/review">Review</a>
+                <a href="/review">Analysis</a>
                 <a href="/tv">TV</a>
                 <a href="/leaderboard">Leaderboard</a>
                 <a href="/status">Status</a>
@@ -117,6 +117,9 @@
                             <label for="rival-uid">Your opponent’s UID</label>
                             <input id="rival-uid" required inputmode="numeric" pattern="[1-9][0-9]{0,18}" placeholder="e.g. 1">
                         </div>
+                        <label for="challenge-variant">Variant</label>
+                        <select id="challenge-variant"><option value="standard">Standard</option><option value="giveaway">Giveaway</option></select>
+                        <p id="giveaway-rules" hidden>Captures are mandatory. You win by losing all your pieces or having no legal moves.</p>
                         <label for="challenge-pace">Time control</label>
                         <select id="challenge-pace">
                             <option value="bullet">Bullet · 1+0</option>
@@ -207,7 +210,7 @@
                 <section class="panel lobby-friends" id="friends-panel" hidden>
                     <h2>Friends</h2>
                     <form id="player-search" role="search" aria-label="Find players">
-                        <label for="player-query">Display name or UID</label>
+                        <label for="player-query">Name, @username or UID</label>
                         <div class="form-row">
                             <input id="player-query" type="search" maxlength="100" required>
                             <button type="submit" class="icon-action"><svg class="action-icon" aria-hidden="true"><use href="/assets/actions.svg#search"/></svg>Search</button>
@@ -268,7 +271,7 @@
                         </div>
                     </form>
                     <label id="promotion-control" hidden>Promotion
-                        <select id="promotion"><option value="q">Queen</option><option value="r">Rook</option><option value="b">Bishop</option><option value="n">Knight</option></select>
+                        <select id="promotion"><option value="q">Queen</option><option value="r">Rook</option><option value="b">Bishop</option><option value="n">Knight</option><option value="k" hidden disabled>King</option></select>
                     </label>
                     <div class="actions">
                         <button data-action="accept" hidden>Accept</button>
@@ -368,7 +371,7 @@
         </section>
         <section id="position-review" class="position-review" aria-labelledby="review-heading" hidden>
             <section class="panel">
-                <h1 id="review-heading">Review a position</h1>
+                <h1 id="review-heading">Analysis board</h1>
                 <form id="import-position">
                     <label for="import-format">Format</label>
                     <select id="import-format"><option value="pgn">PGN game</option><option value="fen">FEN position</option></select>
@@ -393,6 +396,10 @@
                     <button type="button" id="import-last" aria-label="Last position">⏭</button>
                 </div>
                 <ol id="import-history" aria-label="Current move line"></ol>
+                <div id="import-analysis" hidden>
+                    <button id="import-analyze" type="button">Analyze position with Stockfish</button>
+                    <p id="import-analysis-result" role="status"></p>
+                </div>
                 <div id="import-continuations" hidden>
                     <h3>Continuations</h3>
                     <div id="import-branches"></div>
@@ -457,6 +464,8 @@
                         <a class="primary" id="edit-profile" href="/settings#profile-settings" hidden>Edit profile</a>
                     </div>
                     <p class="profile-bio" id="profile-bio" hidden></p>
+                    <div class="person-actions" id="profile-friendship" hidden></div>
+                    <p class="error" id="profile-friendship-error" role="status"></p>
                     <dl class="profile-record" id="profile-record" hidden></dl>
                     <p id="profile-message" role="status">Loading profile…</p>
                 </section>
@@ -487,6 +496,14 @@
             <div class="panel account-content">
                 <h1>Settings</h1>
                 <p id="settings-message" role="status">Loading settings…</p>
+                <form id="username-form" hidden>
+                    <label for="settings-username">Username</label>
+                    <div class="form-row">
+                        <input id="settings-username" name="username" required minlength="3" maxlength="24" pattern="[A-Za-z0-9_]+" autocomplete="off">
+                        <button type="submit">Save username</button>
+                    </div>
+                    <p id="username-feedback" role="status"></p>
+                </form>
                 <form id="settings-form" hidden>
                     <fieldset id="profile-settings">
                         <legend>Profile</legend>

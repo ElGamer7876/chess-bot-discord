@@ -2,10 +2,35 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { newGame, timeControl, play, position, expire, snapshot } = require('../server/game.mjs');
 const { importPosition, MAX_POSITION_FILE } = require('../activity/import-position.mjs');
+const { ratingChange } = require('../server/elo.cjs');
+
+test('Elo is more responsive during the first rated games in each category', () => {
+    assert.equal(ratingChange(1500, 1500, 1, 0), 40);
+    assert.equal(ratingChange(1500, 1500, 0, 7), -40);
+    assert.equal(ratingChange(1500, 1500, 1, 8), 24);
+    assert.equal(ratingChange(1500, 1500, 0, 19), -24);
+    assert.equal(ratingChange(1500, 1500, 1, 20), 16);
+    assert.equal(ratingChange(1500, 1500, 0.5, 25), 0);
+});
 
 function match() {
     return { id: '1', white_uid: '1', white_name: 'Ana', black_uid: '2', black_name: 'Luis', state: newGame(5, 2) };
 }
+
+test('Giveaway requires capture and round-trips through its PGN variant', () => {
+    const game = match();
+    game.state.variant = 'giveaway';
+    play(game, '2', 'accept', null, 1000);
+    play(game, '1', 'move', 'e4', 1100);
+    play(game, '2', 'move', 'd5', 1200);
+    assert.throws(() => play(game, '1', 'move', 'g1f3', 1300), /illegal/);
+    play(game, '1', 'move', 'e4d5', 1400);
+    const view = snapshot(game, 1500);
+    assert.equal(view.variant, 'giveaway');
+    assert.match(view.pgn, /Variant "Antichess"/);
+    const { root } = importPosition(view.pgn, 'pgn');
+    assert.equal(root.children[0].children[0].children[0].fen, view.fen);
+});
 
 test('local PGN review reconstructs the main line and alternate moves independently', () => {
     const { root, players, result } = importPosition('[White "Ana"]\n[Black "Luis"]\n\n1. e4 (1. d4 d5) e5 2. Nf3 1-0', 'pgn');

@@ -1,5 +1,6 @@
 import { Chessground } from '@lichess-org/chessground';
 import { Chess, castlingSide } from 'chessops/chess';
+import { Antichess } from 'chessops/variant';
 import { chessgroundDests } from 'chessops/compat';
 import { makeFen, parseFen } from 'chessops/fen';
 import { parseSan } from 'chessops/san';
@@ -8,8 +9,9 @@ import '@lichess-org/chessground/assets/chessground.base.css';
 import '@lichess-org/chessground/assets/chessground.brown.css';
 import '@lichess-org/chessground/assets/chessground.cburnett.css';
 
-export function boardSettings(fen, enabled) {
-    const position = Chess.fromSetup(parseFen(fen).unwrap()).unwrap();
+export function boardSettings(fen, enabled, variant) {
+    const rules = variant === 'giveaway' ? Antichess : Chess;
+    const position = rules.fromSetup(parseFen(fen).unwrap()).unwrap();
     return {
         turnColor: position.turn,
         check: position.isCheck(),
@@ -23,8 +25,8 @@ export function boardSettings(fen, enabled) {
     };
 }
 
-export function reviewPosition(history, ply) {
-    const chess = Chess.default();
+export function reviewPosition(history, ply, variant) {
+    const chess = variant === 'giveaway' ? Antichess.default() : Chess.default();
     let lastMove = null;
     for (const san of history.slice(0, ply)) {
         const move = parseSan(chess, san);

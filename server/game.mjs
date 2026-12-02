@@ -3,6 +3,7 @@ import { makeFen } from 'chessops/fen';
 import { defaultGame, extend, makePgn } from 'chessops/pgn';
 import { makeSanAndPlay, parseSan } from 'chessops/san';
 import { makeSquare, opposite, parseUci } from 'chessops/util';
+import { Antichess } from 'chessops/variant';
 
 const legacyReasons = {
     tiempo: 'timeout', rendición: 'resignation', acuerdo: 'agreement',
@@ -69,7 +70,7 @@ function newGame(minutes, increment, control = timeControl({ minutes, increment 
 }
 
 function position(state) {
-    const chess = Chess.default();
+    const chess = state.variant === 'giveaway' ? Antichess.default() : Chess.default();
     const repetitions = new Map();
     let lastMove = null;
     recordPosition(chess, repetitions);
@@ -129,7 +130,7 @@ function expire(state, { chess }, now) {
     }
     if (remaining(state, chess, now) > 0) return;
     state[clockKey(chess)] = 0;
-    const draw = chess.hasInsufficientMaterial(opposite(chess.turn));
+    const draw = state.variant !== 'giveaway' && chess.hasInsufficientMaterial(opposite(chess.turn));
     finish(state, draw ? '1/2-1/2' : chess.turn === 'white' ? '0-1' : '1-0', 'tiempo');
 }
 
@@ -214,7 +215,9 @@ function play(game, uid, operation, move, now) {
     }
     state.startedAt = now;
     if (state.drawOffer !== uid) state.drawOffer = null;
-    if (chess.isCheckmate()) finish(state, white ? '1-0' : '0-1', 'jaque mate');
+    const giveawayWinner = state.variant === 'giveaway' && chess.variantOutcome()?.winner;
+    if (giveawayWinner) finish(state, giveawayWinner === 'white' ? '1-0' : '0-1', 'giveaway');
+    else if (chess.isCheckmate()) finish(state, white ? '1-0' : '0-1', 'jaque mate');
     else if (chess.isStalemate()) finish(state, '1/2-1/2', 'ahogado');
     else if (chess.isInsufficientMaterial()) finish(state, '1/2-1/2', 'material insuficiente');
     else if (repeated >= 5) finish(state, '1/2-1/2', 'quíntuple repetición');
@@ -226,6 +229,7 @@ function snapshot(game, now, current = position(game.state)) {
     const { chess } = current;
     const pgn = defaultGame();
     const headers = { White: game.white_name, Black: game.black_name, Result: state.result || '*' };
+    if (state.variant === 'giveaway') headers.Variant = 'Antichess';
     if (state.control) {
         const { untimed, days, minutes, increment } = state.control;
         headers.TimeControl = untimed ? '-' : days ? '1/' + days * 86400 : minutes * 60 + '+' + increment;
@@ -241,7 +245,7 @@ function snapshot(game, now, current = position(game.state)) {
         black: { uid: game.black_uid, name: game.black_name, profileVisible: game.black_profile_visible === true, elo: state.ratings?.black.before ??
             (state.engine?.uid === game.black_uid ? state.engine.elo : game.black_elo) },
         status: state.status, result: state.result, reason: legacyReasons[state.reason] || state.reason, drawOffer: state.drawOffer,
-        control: state.control || null, rated: state.rated === true, ratings: state.ratings || null,
+        control: state.control || null, variant: state.variant || 'standard', rated: state.rated === true, ratings: state.ratings || null,
         challengerUid: state.challengerUid || game.white_uid, engine: !!state.engine,
         openingDeadline: state.openingDeadline || null,
         challengeDeadline: state.status === 'pending' ? state.challengeDeadline || null : null,

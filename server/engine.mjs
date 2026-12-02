@@ -2,7 +2,8 @@ import { spawn } from 'node:child_process';
 import { constants, accessSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { randomInt } from 'node:crypto';
-import { makeFen } from 'chessops/fen';
+import { Chess } from 'chessops/chess';
+import { makeFen, parseFen } from 'chessops/fen';
 import store from './store.cjs';
 import { GameError, play, position, snapshot, timeControl } from './game.mjs';
 
@@ -132,13 +133,25 @@ async function playEngineTurn() {
 
 async function analyzeGame(id, uid, requestedPly) {
     const game = await readGame(id, uid);
+    if (game.variant !== 'standard') throw new GameError('Stockfish analysis is available for standard chess.', 409);
     if (game.status !== 'finished') throw new GameError('Analysis opens when the game is finished.', 409);
     const ply = requestedPly === undefined ? game.history.length : Number(requestedPly);
     if (!Number.isInteger(ply) || ply < 0 || ply > game.history.length) throw new GameError('Choose a valid position.');
     const { chess } = position({ history: game.history.slice(0, ply) });
-    if (chess.isEnd()) return { ply, terminal: true, move: null, evaluation: null };
-    const evaluation = await search(makeFen(chess.toSetup()), undefined, 650);
-    return { ply, turn: chess.turn, ...evaluation };
+    return { ply, ...await analyzeChess(chess) };
 }
 
-export { engineAvailable, botGame, playEngineTurn, analyzeGame, fairPlayProbe };
+function analyzeChess(chess) {
+    if (chess.isEnd()) return { turn: chess.turn, terminal: true, move: null, evaluation: null };
+    return search(makeFen(chess.toSetup()), undefined, 650).then(result => ({ turn: chess.turn, ...result }));
+}
+
+function analyzePosition(fen) {
+    if (typeof fen !== 'string' || fen.length > 120 || /[\r\n]/.test(fen)) throw new GameError('Enter a valid FEN position.');
+    const chess = parseFen(fen).chain(setup => Chess.fromSetup(setup)).unwrap(undefined, () => {
+        throw new GameError('Enter a legal standard chess position.');
+    });
+    return analyzeChess(chess);
+}
+
+export { engineAvailable, botGame, playEngineTurn, analyzeGame, analyzePosition, fairPlayProbe };

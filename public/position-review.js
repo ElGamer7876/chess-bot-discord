@@ -1,10 +1,11 @@
 const byId = id => document.getElementById(id);
 
-export function createPositionReview({ boardLibrary, renderSquares }) {
+export function createPositionReview({ boardLibrary, renderSquares, api, signedIn }) {
     let imported;
     let line = [];
     let ply = 0;
     let ground;
+    let version = 0;
 
     function label(position, move) {
         return position.moveNumber + (position.turn === 'white' ? '. ' : '… ') + move.san;
@@ -14,9 +15,13 @@ export function createPositionReview({ boardLibrary, renderSquares }) {
         const current = line[ply];
         const library = boardLibrary();
         if (!current || !library) return;
+        version++;
+        byId('import-analysis').hidden = current.rules !== 'chess';
+        byId('import-analysis-result').textContent = '';
+        byId('import-analyze').disabled = false;
         const config = {
             fen: current.fen, turnColor: current.turn, lastMove: current.lastMove || [],
-            viewOnly: true, drawable: { enabled: false }, check: current.check,
+            viewOnly: true, drawable: { enabled: false, autoShapes: [] }, check: current.check,
         };
         if (ground) ground.set(config);
         byId('imported-board-view').hidden = false;
@@ -99,6 +104,32 @@ export function createPositionReview({ boardLibrary, renderSquares }) {
     });
 
     byId('import-first').addEventListener('click', () => go(0));
+    byId('import-analyze').addEventListener('click', async event => {
+        const button = event.currentTarget;
+        const result = byId('import-analysis-result');
+        if (!signedIn()) {
+            result.textContent = 'Sign in with Discord to analyze this position.';
+            return;
+        }
+        const currentVersion = version;
+        button.disabled = true;
+        result.textContent = 'Analyzing…';
+        try {
+            const response = await api('/api/analysis/position', { fen: line[ply].fen });
+            if (version !== currentVersion) return;
+            const score = response.evaluation;
+            const value = (response.turn === 'black' ? -1 : 1) * (score?.value ?? 0);
+            const evaluation = score?.type === 'mate' ? 'Mate ' + value :
+                score ? (value >= 0 ? '+' : '') + (value / 100).toFixed(2) + ' for White' : 'No evaluation';
+            result.textContent = response.terminal ? 'The game is over in this position.' :
+                [evaluation, response.move && 'Best move ' + response.move, score?.line.length && score.line.join(' ')].filter(Boolean).join(' · ');
+            ground?.setAutoShapes(response.move ? [{ orig: response.move.slice(0, 2), dest: response.move.slice(2, 4), brush: 'green' }] : []);
+        } catch (error) {
+            if (version === currentVersion) result.textContent = error.message;
+        } finally {
+            if (version === currentVersion) button.disabled = false;
+        }
+    });
     byId('import-previous').addEventListener('click', () => go(Math.max(0, ply - 1)));
     byId('import-next').addEventListener('click', () => advance(line[ply + 1] || line[ply].children[0]));
     byId('import-last').addEventListener('click', () => {

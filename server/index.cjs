@@ -2,13 +2,13 @@ const express = require('express');
 const { join } = require('node:path');
 const { randomBytes, createHmac, timingSafeEqual } = require('node:crypto');
 const { db, initialize, player, changeGame, readGame, recentGames, ratings, leaderboard, expireGames,
-    accountSettings, updateSettings, publicProfile, friends, findPlayers, changeFriend, removeProfile } = require('./store.cjs');
+    accountSettings, updateSettings, publicProfile, friends, findPlayers, changeFriend, removeProfile, setUsername } = require('./store.cjs');
 const { GameError } = require('./game.mjs');
 const { SOUND_PACK_TYPE, MAX_PACK_BYTES, parsePack, validatePack, packFilename } = require('../public/sound-pack.mjs');
 const { listSoundPacks, soundPack, publishSoundPack, setSoundPackVisibility } = require('./sounds.cjs');
 const { lobbyCounts, lobbyAction } = require('./lobby.cjs');
 const { readChat, postChat } = require('./chat.cjs');
-const { engineAvailable, botGame, playEngineTurn, analyzeGame } = require('./engine.mjs');
+const { engineAvailable, botGame, playEngineTurn, analyzeGame, analyzePosition } = require('./engine.mjs');
 const { nextPuzzle, tryPuzzle } = require('./puzzles.mjs');
 const { webNotices, readNotice, leaseDiscordNotices, finishDiscordNotice } = require('./notifications.cjs');
 const { leaseDailyNotices, finishDailyNotice } = require('./daily-notices.cjs');
@@ -174,6 +174,9 @@ app.post('/api/puzzles/:id/move', asyncRoute(async (req, res) => {
 }));
 app.post('/api/activity/session', asyncRoute(async (req, res) => res.json(await authorize(req.body?.code, false))));
 app.get('/api/me', asyncRoute(async (req, res) => res.json(await player(db, await requireSession(req)))));
+app.post('/api/me/username', asyncRoute(async (req, res) => {
+    res.json(await setUsername((await requireSession(req)).uid, req.body?.username));
+}));
 app.get('/api/me/game-notifications', asyncRoute(async (req, res) => {
     res.json(await webNotices((await requireSession(req)).uid));
 }));
@@ -242,8 +245,8 @@ app.post('/api/games', asyncRoute(async (req, res) => {
     if (!req.is('application/json') || typeof req.body?.rivalUid !== 'string') {
         throw new GameError('Enter your opponent’s UID.');
     }
-    const { rivalUid, minutes, increment, days, untimed, preset, rated, color, requestId } = req.body;
-    res.status(201).json(await changeGame(user, { operation: 'challenge', rivalUid, minutes, increment, days, untimed, preset, rated, color, requestId }));
+    const { rivalUid, minutes, increment, days, untimed, preset, rated, color, requestId, variant } = req.body;
+    res.status(201).json(await changeGame(user, { operation: 'challenge', rivalUid, minutes, increment, days, untimed, preset, rated, color, requestId, variant }));
 }));
 app.post('/api/open-challenges', asyncRoute(async (req, res) => {
     if (!req.is('application/json') || !req.body) throw new GameError('Enter a time control.');
@@ -264,6 +267,10 @@ app.post('/api/games/:id/chat', asyncRoute(async (req, res) => {
 }));
 app.get('/api/games/:id/analysis', asyncRoute(async (req, res) => {
     res.json(await analyzeGame(req.params.id, (await requireSession(req)).uid, req.query.ply));
+}));
+app.post('/api/analysis/position', asyncRoute(async (req, res) => {
+    await requireSession(req);
+    res.json(await analyzePosition(req.body?.fen));
 }));
 app.post('/api/games/:id/fair-play', asyncRoute(async (req, res) => {
     await reportFairPlay(req.params.id, (await requireSession(req)).uid, req.body?.reason);

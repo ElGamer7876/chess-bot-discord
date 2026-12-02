@@ -9,7 +9,7 @@ const query = `SELECT c.*, p.name AS creator, c.expires_at <= now() AS expired
 function view(row, uid) {
     return {
         code: row.code, creator: row.creator, creatorUid: row.creator_uid, control: row.control,
-        rated: row.rated, color: row.color, mine: uid === row.creator_uid,
+        rated: row.rated, color: row.color, variant: row.variant, mine: uid === row.creator_uid,
         status: row.game_id ? 'accepted' : row.cancelled_at ? 'cancelled' : row.expired ? 'expired' : 'open',
         game: row.game_id, expiresAt: row.expires_at,
     };
@@ -24,6 +24,8 @@ async function createOpenChallenge(actor, input) {
     if (typeof input.requestId !== 'string' || !/^[\w-]{12,80}$/.test(input.requestId)) throw new GameError('Invalid request ID.');
     const control = timeControl(input);
     const rated = input.rated ?? false;
+    const variant = input.variant ?? 'standard';
+    if (!['standard', 'giveaway'].includes(variant) || rated && variant !== 'standard') throw new GameError('Choose standard chess or casual Giveaway.');
     const color = rated === true ? 'random' : input.color ?? 'random';
     if (typeof rated !== 'boolean' || rated && control.untimed || !['random', 'white', 'black'].includes(color)) {
         throw new GameError('Choose a valid color and game type.');
@@ -36,9 +38,9 @@ async function createOpenChallenge(actor, input) {
         const code = existing?.code || randomBytes(16).toString('hex');
         if (!existing) {
             const duration = control.days || control.untimed ? 86_400_000 : 600_000;
-            await client.query(`INSERT INTO open_challenges (code, creator_uid, request_id, control, rated, color, expires_at)
-                VALUES ($1, $2, $3, $4, $5, $6, now() + $7::integer * interval '1 millisecond')`,
-            [code, owner.uid, input.requestId, control, rated, color, duration]);
+            await client.query(`INSERT INTO open_challenges (code, creator_uid, request_id, control, rated, color, expires_at, variant)
+                VALUES ($1, $2, $3, $4, $5, $6, now() + $7::integer * interval '1 millisecond', $8)`,
+            [code, owner.uid, input.requestId, control, rated, color, duration, variant]);
         }
         return view((await client.query(query, [code])).rows[0], owner.uid);
     });
@@ -66,7 +68,7 @@ async function changeOpenChallenge(actor, code, action) {
         if (row.accepted_by === uid) return view(row, uid);
         if (row.expired || row.cancelled_at || row.game_id) throw new GameError('This challenge is no longer open.', 409);
         const game = await createGame(client, row.creator_uid, uid, row.control, {
-            rated: row.rated, color: row.color, active: true,
+            rated: row.rated, color: row.color, active: true, variant: row.variant,
         });
         await client.query('UPDATE open_challenges SET game_id = $2, accepted_by = $3 WHERE code = $1', [code, game.id, uid]);
         return view({ ...row, game_id: game.id }, uid);

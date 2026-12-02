@@ -293,7 +293,7 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
         },
         onBoardReady() { if (!byId('puzzles').hidden) renderPuzzle(); },
         onGame(game, participant) {
-            byId('game-analysis').hidden = !signedIn() || game.status !== 'finished';
+            byId('game-analysis').hidden = !signedIn() || game.status !== 'finished' || game.variant === 'giveaway';
             const chat = participant && !game.engine && ['active', 'finished'].includes(game.status);
             byId('game-chat').hidden = !chat;
             if (chat && Date.now() - lastChatPoll > 3500) fetchChat(game.id);

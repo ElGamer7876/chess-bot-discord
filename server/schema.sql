@@ -5,6 +5,8 @@ CREATE TABLE IF NOT EXISTS players (
 );
 
 ALTER TABLE players ADD COLUMN IF NOT EXISTS bio text NOT NULL DEFAULT '';
+ALTER TABLE players ADD COLUMN IF NOT EXISTS username text;
+CREATE UNIQUE INDEX IF NOT EXISTS players_username_unique ON players (lower(username)) WHERE username IS NOT NULL;
 ALTER TABLE players ADD COLUMN IF NOT EXISTS preferences jsonb NOT NULL DEFAULT '{}';
 
 CREATE TABLE IF NOT EXISTS games (
@@ -149,6 +151,7 @@ CREATE TABLE IF NOT EXISTS open_challenges (
     accepted_by bigint REFERENCES players(uid),
     UNIQUE (creator_uid, request_id)
 );
+ALTER TABLE open_challenges ADD COLUMN IF NOT EXISTS variant text NOT NULL DEFAULT 'standard';
 
 CREATE TABLE IF NOT EXISTS service_heartbeats (
     service text PRIMARY KEY,

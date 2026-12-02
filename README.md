@@ -29,7 +29,11 @@ Use `/chess challenge` in Discord, or challenge a player by UID in the Activity 
 
 Choose **Create an open link** for an invitation you can share, or use `/chess openchallenge` to post one in Discord. The first signed-in player to accept starts the game. The creator can cancel an invitation while it is open.
 
-Choose Bullet (1+0), Blitz (3+2), Rapid (10+5), Daily (one day for each move), or a custom live clock. Custom live clocks are classified using the [Lichess time-control thresholds](https://lichess.org/faq#time-controls). Rated games use Elo with an initial rating of 1500 and a K-factor of 32 in each time category. Casual games and games created before ratings were introduced do not affect Elo.
+Choose Bullet (1+0), Blitz (3+2), Rapid (10+5), Daily (one day for each move), or a custom live clock. Custom live clocks are classified using the [Lichess time-control thresholds](https://lichess.org/faq#time-controls). Each rating starts at 1500. Its K-factor is 80 for the first eight rated games in that category, 48 for the next twelve, and 32 afterward. Casual games and games created before ratings were introduced do not affect Elo.
+
+Choose Giveaway when you challenge someone or share an open invitation. Captures are mandatory, and you win by losing all your pieces or starting your turn with no legal move. Giveaway is casual and exports PGN with the Antichess variant.
+
+Set a unique username in Settings and look up players by `@username`. Your account UID stays the same. From the Analysis board, load a PGN or FEN and use Stockfish 19 to evaluate any standard position. The imported game is processed locally and only the selected position is sent to Stockfish when you ask for engine analysis.
 
 Find players by display name or UID under **Friends** or with `/chess friends search`. The recipient accepts the request in either client. Friends can then start a challenge from the web board.
 

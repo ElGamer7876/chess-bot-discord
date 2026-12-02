@@ -8,7 +8,7 @@ export const MAX_POSITION_FILE = 128 * 1024;
 
 function positionNode(chess) {
     return {
-        fen: makeFen(chess.toSetup()), turn: chess.turn, moveNumber: chess.fullmoves,
+        fen: makeFen(chess.toSetup()), turn: chess.turn, moveNumber: chess.fullmoves, rules: chess.rules,
         check: chess.isCheck(), children: [],
     };
 }
@@ -29,7 +29,7 @@ function importPgn(text) {
     const game = games[0];
     if (!game.moves.children.length && !game.headers.has('FEN')) throw new Error('The PGN has no playable moves or starting position.');
     const chess = startingPosition(game.headers).unwrap(undefined, () => { throw new Error('The PGN has an invalid starting position or variant.'); });
-    if (chess.rules !== 'chess') throw new Error('Import a game played under standard chess rules.');
+    if (!['chess', 'antichess'].includes(chess.rules)) throw new Error('Import a standard chess or Giveaway game.');
     const root = positionNode(chess);
     const pending = [{ source: game.moves, position: chess, target: root }];
     let moves = 0;
