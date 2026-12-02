@@ -35,6 +35,9 @@ const data = new SlashCommandBuilder()
         .addIntegerOption(option => option.setName('maxelo').setDescription('Maximum Elo for a casual range').setMinValue(600).setMaxValue(3190))
         .addStringOption(colorOption))
     .addSubcommand(command => command.setName('puzzles').setDescription('Open a new chess puzzle on the web or in the Activity'))
+    .addSubcommand(command => command.setName('fourplayer').setDescription('Invite three players to a casual team game')
+        .addStringOption(option => option.setName('clock').setDescription('Time per seat')
+            .addChoices(...['3+2', '5+2', '10+5'].map(value => ({ name: value, value })))))
     .addSubcommand(command => command.setName('openchallenge').setDescription('Share an open challenge in this channel')
         .addStringOption(paceOption)
         .addBooleanOption(option => option.setName('rated').setDescription('Update Elo after the game'))
@@ -276,6 +279,18 @@ function setup(secret = configuredSecret()) {
         if (button) await interaction.deferReply({ flags: MessageFlags.Ephemeral });
         else await interaction.deferReply({ flags: social || ['profile', 'status', 'continue'].includes(command) ? MessageFlags.Ephemeral : undefined });
         try {
+            if (command === 'fourplayer') {
+                const room = await request('/api/bot/four-player', {
+                    actor: actor(interaction.user), control: interaction.options.getString('clock') ?? '5+2',
+                });
+                const url = new URL('/four-player/' + room.code, site);
+                return await interaction.editReply({
+                    content: '**4 Player Chess · Teams · ' + room.control + '**\nThree seats are open.',
+                    components: [new ActionRowBuilder().addComponents(
+                        new ButtonBuilder().setLabel('Open team game').setStyle(ButtonStyle.Link).setURL(url.href))],
+                    allowedMentions: noMentions,
+                });
+            }
             if (command === 'openchallenge' || button && interaction.customId.startsWith('chess:invite_')) {
                 const [, action, code] = button ? interaction.customId.split(':') : [];
                 const payload = { actor: actor(interaction.user), code,

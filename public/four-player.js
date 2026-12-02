@@ -1,0 +1,289 @@
+const colors = ['Red', 'Blue', 'Yellow', 'Green'];
+const sides = ['Red and Yellow', 'Blue and Green'];
+const roles = { k: ['♚', 'king'], q: ['♛', 'queen'], r: ['♜', 'rook'], b: ['♝', 'bishop'], n: ['♞', 'knight'], p: ['♟', 'pawn'] };
+const files = 'abcdefghijklmn';
+const byId = name => document.getElementById('four-player-' + name);
+const squareName = (x, y) => files[x] + (y + 1);
+
+function coordinates(x, y, seat) {
+    if (seat === 1) return [y, 13 - x];
+    if (seat === 2) return [13 - x, 13 - y];
+    if (seat === 3) return [13 - y, x];
+    return [x, y];
+}
+
+function clock(ms) {
+    const seconds = Math.ceil(Math.max(0, ms) / 1000);
+    return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+}
+
+export function createFourPlayer({ api, navigate, signedIn, embedded }) {
+    const board = byId('board');
+    const cells = [];
+    const seats = colors.map((color, index) => {
+        const row = document.createElement('li');
+        const label = document.createElement('strong');
+        const name = document.createElement('span');
+        const time = document.createElement('time');
+        label.textContent = color;
+        label.dataset.color = index;
+        row.append(label, name, time);
+        byId('seats').append(row);
+        return { row, name, time };
+    });
+    let state;
+    let receivedAt;
+    let room;
+    let timer;
+    let route = 0;
+    let loading = false;
+    let busy = false;
+    let selected;
+    let promotion;
+    let painted;
+    let focused;
+    let messages;
+    let moves;
+
+    for (let y = 13; y >= 0; y--) {
+        for (let x = 0; x < 14; x++) {
+            const voidSquare = (x < 3 || x > 10) && (y < 3 || y > 10);
+            const node = document.createElement(voidSquare ? 'span' : 'button');
+            if (voidSquare) node.setAttribute('aria-hidden', 'true');
+            else {
+                node.type = 'button';
+                node.className = 'four-player-square';
+                node.dataset.shade = (x + y) % 2 ? 'light' : 'dark';
+                node.tabIndex = focused ? -1 : 0;
+                focused ??= node;
+                node.addEventListener('click', () => choose(node.dataset.square));
+                node.addEventListener('focus', () => {
+                    focused.tabIndex = -1;
+                    node.tabIndex = 0;
+                    focused = node;
+                });
+                node.addEventListener('keydown', event => {
+                    const direction = { ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[event.key];
+                    if (!direction) return;
+                    event.preventDefault();
+                    const [dx, dy] = direction;
+                    const target = cells.find(cell => cell.x === x + dx && cell.y === y + dy);
+                    target?.node.focus();
+                });
+                cells.push({ x, y, node });
+            }
+            board.append(node);
+        }
+    }
+
+    function choose(square) {
+        if (busy || state?.status !== 'active' || state.seat !== state.turn) return;
+        const choices = selected && state.moves[selected]?.[square];
+        if (choices) {
+            if (choices.length) {
+                promotion = { from: selected, to: square };
+                render();
+                byId('role').focus();
+            } else void action({ operation: 'move', from: selected, to: square });
+        } else {
+            const next = Object.hasOwn(state.moves, square) && selected !== square ? square : null;
+            selected = next;
+            promotion = null;
+            render();
+        }
+    }
+
+    function renderClocks() {
+        if (!state) return;
+        const elapsed = performance.now() - receivedAt;
+        const opening = state.openingDeadline && state.status === 'active';
+        for (const [index, seat] of seats.entries()) {
+            const running = state.status === 'active' && state.turn === index;
+            const remaining = running && opening ? state.openingDeadline - state.serverTime - elapsed :
+                state.clocks[index] - (running ? elapsed : 0);
+            seat.time.textContent = state.seats[index] ? clock(remaining) : '';
+        }
+    }
+
+    function render() {
+        const authenticated = signedIn();
+        const waiting = state?.status === 'waiting';
+        const active = state?.status === 'active';
+        const joined = state?.seat >= 0;
+        const occupied = state?.seats.filter(Boolean).length;
+        let status = 'Casual teams · Invite three players to start.';
+        if (!state && room) status = 'Loading room…';
+        if (waiting) status = occupied + ' of 4 players ready · ' + state.control;
+        if (active) status = 'Your turn' + (state.checked === state.turn ? ' · In check' : '');
+        if (active && state.turn !== state.seat) status = colors[state.turn] + ' to move' + (state.checked === state.turn ? ' · In check' : '');
+        if (state?.status === 'finished') status = (state.winner == null ? 'Draw' : sides[state.winner] + ' win') + ' · ' + state.reason;
+        if (state?.status === 'cancelled') status = 'Game cancelled · ' + state.reason;
+        byId('status').textContent = status;
+        byId('create').hidden = !!room || !authenticated;
+        byId('invite').hidden = !waiting;
+        if (waiting) byId('link').value = new URL('/four-player/' + room,
+            embedded ? 'https://chess.bot.j8.cl' : location.origin).href;
+        const signIn = byId('signin');
+        signIn.href = '/auth/login?next=' + encodeURIComponent(location.pathname);
+        signIn.hidden = authenticated || embedded || !!state && !waiting;
+        byId('join').hidden = !waiting || !authenticated || joined;
+        byId('leave').hidden = !waiting || !joined;
+        byId('leave').textContent = state?.host ? 'Close room' : 'Leave room';
+        byId('resign').hidden = !active || !joined;
+        byId('seats').hidden = !state;
+        byId('promotion').hidden = !promotion || !active;
+        byId('history').hidden = !state?.board;
+        byId('chat').hidden = !active || !joined;
+        board.hidden = !state?.board;
+        for (const button of document.querySelectorAll('.four-player-controls button:not(#four-player-copy), #four-player-promotion button, #four-player-chat button')) {
+            button.disabled = busy;
+        }
+        if (!state) return;
+        for (const [index, seat] of seats.entries()) {
+            seat.name.textContent = state.seats[index]?.name || 'Open seat';
+            if (index === state.seat) seat.name.textContent += ' (you)';
+            seat.row.dataset.running = String(active && state.turn === index);
+        }
+        renderClocks();
+        if (!state.board) return;
+        const boardKey = [state.ply, state.status, state.seat, selected].join('|');
+        if (boardKey !== painted) {
+            painted = boardKey;
+            for (const { x, y, node } of cells) {
+                const [column, row] = coordinates(x, y, state.seat);
+                const square = squareName(column, row);
+                const piece = state.board[row * 14 + column];
+                node.dataset.square = square;
+                node.dataset.color = piece?.color ?? '';
+                node.dataset.target = String(!!(selected && state.moves[selected]?.[square]));
+                node.dataset.last = String([state.lastMove?.from, state.lastMove?.to].includes(square));
+                node.setAttribute('aria-pressed', String(selected === square));
+                node.setAttribute('aria-label', square + (piece ? ', ' + colors[piece.color] + ' ' + roles[piece.role][1] : ''));
+                node.textContent = piece ? roles[piece.role][0] : '';
+            }
+        }
+        if (moves !== state.ply) {
+            moves = state.ply;
+            const list = byId('moves');
+            list.start = state.ply - state.history.length + 1;
+            list.replaceChildren(...state.history.map(move => {
+                const item = document.createElement('li');
+                item.textContent = colors[move.color] + ' ' + move.from + '–' + move.to + (move.promotion ? '=' + move.promotion.toUpperCase() : '');
+                return item;
+            }));
+            list.scrollTop = list.scrollHeight;
+        }
+        const messageKey = JSON.stringify(state.chat);
+        if (messages !== messageKey) {
+            messages = messageKey;
+            const list = byId('messages');
+            list.replaceChildren(...state.chat.map(message => {
+                const item = document.createElement('li');
+                item.textContent = colors[message.color] + ' · ' + message.message;
+                return item;
+            }));
+            list.scrollTop = list.scrollHeight;
+        }
+    }
+
+    function update(result) {
+        if (state?.ply !== result.ply || state?.status !== result.status || state?.seat !== result.seat) {
+            selected = promotion = null;
+        }
+        state = result;
+        receivedAt = performance.now();
+        render();
+    }
+
+    async function load() {
+        if (!room || busy || loading) return;
+        const current = route;
+        loading = true;
+        try {
+            const result = await api('/api/four-player/' + room);
+            if (current === route && !busy && (!state || result.serverTime >= state.serverTime)) update(result);
+        } catch (error) {
+            if (current === route) byId('error').textContent = error.message;
+        } finally {
+            if (current === route) loading = false;
+        }
+    }
+
+    async function action(input) {
+        if (busy) return false;
+        const current = route;
+        busy = true;
+        render();
+        byId('error').textContent = '';
+        try {
+            const result = await api('/api/four-player' + (room ? '/' + room : ''), input);
+            if (current !== route) return false;
+            if (room) update(result);
+            else navigate('/four-player/' + result.code);
+            return true;
+        } catch (error) {
+            if (current === route) byId('error').textContent = error.message;
+            return false;
+        } finally {
+            if (current === route) {
+                busy = false;
+                render();
+            }
+        }
+    }
+
+    byId('create').addEventListener('submit', event => {
+        event.preventDefault();
+        void action({ control: byId('control').value });
+    });
+    byId('join').addEventListener('click', () => action({ operation: 'join' }));
+    byId('leave').addEventListener('click', () => action({ operation: 'leave' }));
+    byId('resign').addEventListener('click', () => {
+        if (window.confirm('Resign for your team?')) void action({ operation: 'resign' });
+    });
+    byId('copy').addEventListener('click', async () => {
+        const input = byId('link');
+        input.select();
+        try {
+            await navigator.clipboard.writeText(input.value);
+            byId('copy').textContent = 'Link copied';
+        } catch {
+            input.focus();
+        }
+    });
+    byId('chat').addEventListener('submit', async event => {
+        event.preventDefault();
+        const input = byId('message');
+        const message = input.value;
+        if (await action({ operation: 'chat', message }) && input.value === message) input.value = '';
+    });
+    byId('promotion').addEventListener('submit', event => {
+        event.preventDefault();
+        if (promotion) void action({ operation: 'move', ...promotion, promotion: byId('role').value });
+    });
+    byId('cancel-promotion').addEventListener('click', () => {
+        promotion = null;
+        render();
+    });
+    return {
+        onRoute(active, code) {
+            clearInterval(timer);
+            room = code;
+            route++;
+            state = selected = promotion = painted = messages = moves = null;
+            busy = loading = false;
+            if (!active) return;
+            byId('error').textContent = '';
+            byId('copy').textContent = 'Copy link';
+            render();
+            if (room) {
+                void load();
+                let ticks = 0;
+                timer = setInterval(() => {
+                    renderClocks();
+                    if (++ticks % 6 === 0) void load();
+                }, 250);
+            }
+        },
+    };
+}

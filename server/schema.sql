@@ -158,3 +158,8 @@ CREATE TABLE IF NOT EXISTS service_heartbeats (
     connected boolean NOT NULL,
     observed_at timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS four_player_rooms (
+    code text PRIMARY KEY,
+    state jsonb NOT NULL
+);

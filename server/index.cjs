@@ -15,6 +15,7 @@ const { leaseDailyNotices, finishDailyNotice } = require('./daily-notices.cjs');
 const { reportFairPlay, scanFairPlayGame, fairPlayReview } = require('./fair-play.mjs');
 const { liveGames } = require('./tv.cjs');
 const { createOpenChallenge, openChallenge, changeOpenChallenge } = require('./open-challenges.cjs');
+const { createFourPlayer, fourPlayerRoom } = require('./four-player.cjs');
 
 const app = express();
 const root = join(__dirname, '..', 'public');
@@ -151,15 +152,24 @@ app.get('/auth/callback', asyncRoute(async (req, res) => {
 }));
 
 function safeReturn(path) {
-    if (['/privacy', '/settings', '/puzzles', '/tv', '/leaderboard', '/review'].includes(path)) return path;
+    if (['/privacy', '/settings', '/puzzles', '/tv', '/leaderboard', '/review', '/four-player'].includes(path)) return path;
     return typeof path === 'string' && (/^\/(?:games|partidas|players)\/[1-9][0-9]{0,18}$/.test(path) ||
-        /^\/challenge\/[a-f0-9]{32}$/.test(path)) ? path : '/';
+        /^\/(?:challenge|four-player)\/[a-f0-9]{32}$/.test(path)) ? path : '/';
 }
 
 app.get('/api/config', (_req, res) => res.json({ clientId }));
 app.get('/api/tv', asyncRoute(async (req, res) => res.json(await liveGames(req.query.mode))));
 app.get('/api/leaderboard', asyncRoute(async (req, res) => res.json(await leaderboard(req.query.mode))));
 app.get('/api/lobby', asyncRoute(async (_req, res) => res.json({ modes: await lobbyCounts(), engine: engineAvailable() })));
+app.post('/api/four-player', asyncRoute(async (req, res) => {
+    res.status(201).json(await createFourPlayer(await requireSession(req), req.body || {}));
+}));
+app.get('/api/four-player/:code', asyncRoute(async (req, res) => {
+    res.json(await fourPlayerRoom(req.params.code, await optionalSession(req)));
+}));
+app.post('/api/four-player/:code', asyncRoute(async (req, res) => {
+    res.json(await fourPlayerRoom(req.params.code, await requireSession(req), req.body || {}));
+}));
 app.post('/api/lobby', asyncRoute(async (req, res) => {
     res.json(await lobbyAction((await requireSession(req)).uid, req.body || {}));
 }));
@@ -296,6 +306,10 @@ app.post('/api/bot/profile', asyncRoute(async (req, res) => {
     const profile = await player(db, req.body?.actor);
     res.json({ ...profile, ratings: await ratings(profile.uid) });
 }));
+app.post('/api/bot/four-player', asyncRoute(async (req, res) => {
+    const { actor, control } = req.body || {};
+    res.status(201).json(await createFourPlayer(await player(db, actor), { control }));
+}));
 app.post('/api/bot/engine', asyncRoute(async (req, res) => {
     const { actor, ...config } = req.body || {};
     if (typeof actor?.name !== 'string') throw new GameError('Invalid Discord identity.');
@@ -365,6 +379,7 @@ app.get('/api/status', asyncRoute(async (_req, res) => {
 
 app.get(['/games/:id', '/partidas/:id', '/settings', '/players/:uid', '/puzzles', '/tv', '/leaderboard', '/review', '/challenge/:code'], (_req, res) => res.sendFile(join(root, 'index.html')));
 app.get('/status', (_req, res) => res.sendFile(join(root, 'index.html')));
+app.get(['/four-player', '/four-player/:code'], (_req, res) => res.sendFile(join(root, 'index.html')));
 app.get(['/terms', '/terminos'], (_req, res) => res.sendFile(join(root, 'terminos.html')));
 app.get(['/conditions', '/condiciones'], (_req, res) => res.sendFile(join(root, 'condiciones.html')));
 app.get('/privacy', (_req, res) => res.sendFile(join(root, 'privacy.html')));

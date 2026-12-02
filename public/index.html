@@ -7,9 +7,9 @@
     <title>Chess on Discord</title>
     <link rel="icon" type="image/png" href="/assets/chess-icon.png">
     <script src="/theme.js?v=3"></script>
-    <link rel="stylesheet" href="/styles.css?v=10">
+    <link rel="stylesheet" href="/styles.css?v=11">
     <link rel="stylesheet" href="/generated/board.css">
-    <script type="module" src="/app.js?v=20"></script>
+    <script type="module" src="/app.js?v=21"></script>
 </head>
 <body>
     <header class="top" id="top">
@@ -19,6 +19,7 @@
                 <a href="/#my-games" id="games-link">My games</a>
                 <a href="/#friends-panel" id="friends-link" hidden>Friends</a>
                 <a href="/puzzles">Puzzles</a>
+                <a href="/four-player">4 Player</a>
                 <a href="/review">Analysis</a>
                 <a href="/tv">TV</a>
                 <a href="/leaderboard">Leaderboard</a>
@@ -366,6 +367,54 @@
                     <label for="puzzle-promotion">Promotion piece</label>
                     <select id="puzzle-promotion"><option value="q">Queen</option><option value="r">Rook</option><option value="b">Bishop</option><option value="n">Knight</option></select>
                     <button type="submit">Play move</button>
+                </form>
+            </section>
+        </section>
+        <section id="four-player" class="four-player-layout" aria-labelledby="four-player-heading" hidden>
+            <section class="panel four-player-controls">
+                <h1 id="four-player-heading">4 Player Chess</h1>
+                <p id="four-player-status" role="status"></p>
+                <form id="four-player-create" hidden>
+                    <label for="four-player-control">Time control</label>
+                    <select id="four-player-control"><option>3+2</option><option selected>5+2</option><option>10+5</option></select>
+                    <button type="submit">Create team game</button>
+                </form>
+                <div id="four-player-invite" hidden>
+                    <label for="four-player-link">Room link</label>
+                    <input id="four-player-link" readonly>
+                    <button type="button" id="four-player-copy">Copy link</button>
+                </div>
+                <p><a href="/auth/login" id="four-player-signin" hidden>Sign in with Discord</a></p>
+                <div class="actions">
+                    <button type="button" id="four-player-join" hidden>Join game</button>
+                    <button type="button" id="four-player-leave" hidden>Leave room</button>
+                    <button type="button" id="four-player-resign" hidden>Resign</button>
+                </div>
+                <ul id="four-player-seats" class="plain four-player-seats" aria-label="Players"></ul>
+                <details><summary>Team rules</summary>
+                    <p>Red and Yellow play against Blue and Green. Turns go clockwise starting with Red. The first team to checkmate an opponent on that opponent’s turn wins. Stalemate is a draw. Pawns promote on their 11th rank.</p>
+                    <p>Each player has 30 seconds for their opening move. The match clocks start after all four opening moves.</p>
+                </details>
+                <p id="four-player-error" role="alert"></p>
+            </section>
+            <div>
+                <div id="four-player-board" class="four-player-board" role="group" aria-label="Four-player chessboard" hidden></div>
+                <form id="four-player-promotion" class="panel" hidden>
+                    <label for="four-player-role">Promote to</label>
+                    <select id="four-player-role"><option value="q">Queen</option><option value="r">Rook</option><option value="b">Bishop</option><option value="n">Knight</option></select>
+                    <button type="submit">Play move</button>
+                    <button type="button" id="four-player-cancel-promotion">Cancel</button>
+                </form>
+            </div>
+            <section class="panel four-player-history" id="four-player-history" hidden>
+                <h2>Moves</h2>
+                <ol id="four-player-moves"></ol>
+                <form id="four-player-chat" hidden>
+                    <h2>Team chat</h2>
+                    <ol id="four-player-messages" aria-live="polite"></ol>
+                    <label for="four-player-message">Message</label>
+                    <input id="four-player-message" maxlength="300" required>
+                    <button type="submit">Send</button>
                 </form>
             </section>
         </section>

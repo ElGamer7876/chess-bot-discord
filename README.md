@@ -33,6 +33,8 @@ Choose Bullet (1+0), Blitz (3+2), Rapid (10+5), Daily (one day for each move), o
 
 Choose Giveaway when you challenge someone or share an open invitation. Captures are mandatory, and you win by losing all your pieces or starting your turn with no legal move. Giveaway is casual and exports PGN with the Antichess variant.
 
+In 4 Player Chess, create a casual Teams room from the site or with `/chess fourplayer`. Invite three people using the room link. Red and Yellow face Blue and Green on a 14×14 cross-shaped board. Play with 3+2, 5+2, or 10+5 clocks, and use team chat to coordinate with your partner. Each opening move has a 30-second deadline, then the match clocks run.
+
 Set a unique username in Settings and look up players by `@username`. Your account UID stays the same. From the Analysis board, load a PGN or FEN and use Stockfish 19 to evaluate any standard position. The imported game is processed locally and only the selected position is sent to Stockfish when you ask for engine analysis.
 
 Find players by display name or UID under **Friends** or with `/chess friends search`. The recipient accepts the request in either client. Friends can then start a challenge from the web board.

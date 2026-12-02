@@ -12,6 +12,7 @@ const tvPath = /^\/tv\/?$/;
 const leaderboardPath = /^\/leaderboard\/?$/;
 const positionReviewPath = /^\/review\/?$/;
 const invitationPath = /^\/challenge\/([a-f0-9]{32})\/?$/;
+const fourPlayerPath = /^\/four-player(?:\/([a-f0-9]{32}))?\/?$/;
 const activityParams = new URLSearchParams(location.search);
 const embedded = window.parent !== window && activityParams.has('frame_id');
 const activitySessionKey = 'chess-activity:' + (activityParams.get('instance_id') || activityParams.get('frame_id'));
@@ -50,6 +51,7 @@ let sounds;
 let playModes;
 let tv;
 let positionReview;
+let fourPlayer;
 let premove;
 let noticeBusy = false;
 let challengeConfigured = false;
@@ -1118,6 +1120,7 @@ function applyRoute() {
     const tvPage = tvPath.test(location.pathname);
     const leaderboardPage = leaderboardPath.test(location.pathname);
     const reviewPage = positionReviewPath.test(location.pathname);
+    const fourPlayerPage = fourPlayerPath.exec(location.pathname);
     const nextInvite = invitationPath.exec(location.pathname)?.[1];
     if (nextInvite !== invitationCode) {
         invitationVersion++;
@@ -1131,7 +1134,9 @@ function applyRoute() {
         gameId = nextGame;
         resetGameView();
     }
-    byId('home').hidden = !!(statusPage || gameId || viewPlayer || settingsPage || puzzlePage || tvPage || leaderboardPage || reviewPage || invitationCode);
+    byId('home').hidden = !!(statusPage || gameId || viewPlayer || settingsPage || puzzlePage || tvPage || leaderboardPage || reviewPage || invitationCode || fourPlayerPage);
+    byId('four-player').hidden = !fourPlayerPage;
+    fourPlayer?.onRoute(!!fourPlayerPage, fourPlayerPage?.[1]);
     byId('open-invitation').hidden = !invitationCode;
     byId('status').hidden = !statusPage;
     byId('game').hidden = !gameId;
@@ -1162,7 +1167,7 @@ function applyRoute() {
         showLeaderboard();
     } else if (reviewPage) {
         if (positionReview) requestAnimationFrame(() => positionReview.redraw());
-    } else if (puzzlePage || tvPage) {
+    } else if (puzzlePage || tvPage || fourPlayerPage) {
         return;
     } else {
         showLobbyFragment();
@@ -1238,7 +1243,7 @@ async function initialize() {
             const url = new URL(link.href);
             if (url.origin !== location.origin || !(url.pathname === '/' || statusPath.test(url.pathname) ||
                 gamePath.test(url.pathname) || playerPath.test(url.pathname) || settingsPath.test(url.pathname) ||
-                puzzlePath.test(url.pathname) || tvPath.test(url.pathname) || leaderboardPath.test(url.pathname) ||
+                puzzlePath.test(url.pathname) || tvPath.test(url.pathname) || leaderboardPath.test(url.pathname) || fourPlayerPath.test(url.pathname) ||
                 positionReviewPath.test(url.pathname) || invitationPath.test(url.pathname))) return;
             event.preventDefault();
             navigate(url.pathname + url.hash);
@@ -1261,6 +1266,11 @@ async function initialize() {
         act('move', byId('move').value);
     });
     void loadChessground();
+    import('/four-player.js?v=1').then(({ createFourPlayer }) => {
+        fourPlayer = createFourPlayer({ api, navigate, signedIn: () => !!profile, embedded });
+        const current = fourPlayerPath.exec(location.pathname);
+        fourPlayer.onRoute(!!current, current?.[1]);
+    }).catch(() => { byId('four-player-error').textContent = 'The four-player board could not load. Reload and try again.'; });
     import('/position-review.js?v=2').then(({ createPositionReview }) => {
         positionReview = createPositionReview({ boardLibrary: () => boardLibrary, renderSquares: board, api, signedIn: () => !!profile });
     }).catch(() => { byId('import-feedback').textContent = 'Review could not load. Reload and try again.'; });
