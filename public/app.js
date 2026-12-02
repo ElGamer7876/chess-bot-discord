@@ -7,6 +7,7 @@ const gamePath = /^\/(?:games|partidas)\/([1-9]\d*)\/?$/;
 const statusPath = /^\/status\/?$/;
 const playerPath = /^\/players\/([1-9]\d*)\/?$/;
 const settingsPath = /^\/settings\/?$/;
+const friendsPath = /^\/friends\/?$/;
 const puzzlePath = /^\/puzzles\/?$/;
 const tvPath = /^\/tv\/?$/;
 const leaderboardPath = /^\/leaderboard\/?$/;
@@ -594,6 +595,16 @@ function choosePace(value) {
     byId('challenge-color-field').hidden = rated.value === 'rated';
 }
 
+function prepareChallenge(uid) {
+    const open = byId('challenge-open');
+    if (open.checked) {
+        open.checked = false;
+        open.dispatchEvent(new Event('change'));
+    }
+    byId('rival-uid').value = uid;
+    byId('challenge-pace').focus();
+}
+
 function allowChallenges() {
     byId('challenge-panel').hidden = false;
     byId('sign-in-panel').hidden = true;
@@ -629,7 +640,7 @@ function allowChallenges() {
             requestId: crypto.randomUUID(),
         };
         const target = link.checked ? '/api/open-challenges' : '/api/games';
-        if (!link.checked) request.rivalUid = byId('rival-uid').value;
+        if (!link.checked) request.opponent = byId('rival-uid').value;
         if (pace === 'custom') Object.assign(request, {
             minutes: byId('challenge-minutes').valueAsNumber, increment: byId('challenge-increment').valueAsNumber,
         });
@@ -732,13 +743,7 @@ function peopleList(container, people, emptyText) {
             button.setAttribute('aria-label', label + ' · ' + person.name);
             button.addEventListener('click', () => {
                 if (operation === 'challenge') {
-                    const linkMode = byId('challenge-open');
-                    if (linkMode.checked) {
-                        linkMode.checked = false;
-                        linkMode.dispatchEvent(new Event('change'));
-                    }
-                    byId('rival-uid').value = person.uid;
-                    byId('challenge-pace').focus();
+                    navigate('/#challenge-' + person.uid);
                     return;
                 }
                 editFriendship(person.uid, operation, button);
@@ -765,7 +770,7 @@ async function searchFriends(query) {
     const results = await api('/api/players?q=' + encodeURIComponent(query));
     friendsSearch = query;
     byId('search-results').hidden = false;
-    peopleList(byId('found-players'), results, 'No players match that name or UID.');
+    peopleList(byId('found-players'), results, 'No players match that name, @username or UID.');
 }
 
 async function editFriendship(uid, operation, button) {
@@ -954,13 +959,14 @@ async function displayProfile(uid) {
     const record = byId('profile-record');
     const bio = byId('profile-bio');
     const edit = byId('edit-profile');
+    const challenge = byId('profile-challenge');
     const games = byId('profile-games-panel');
     byId('profile-name').textContent = 'Player profile';
     byId('profile-uid').textContent = '';
     byId('profile-ratings').replaceChildren();
     note.hidden = false;
     note.textContent = 'Loading profile…';
-    record.hidden = bio.hidden = edit.hidden = games.hidden = true;
+    record.hidden = bio.hidden = edit.hidden = games.hidden = challenge.hidden = true;
     byId('head-to-head').hidden = true;
     byId('profile-friendship').hidden = true;
     byId('profile-friendship-error').textContent = '';
@@ -972,6 +978,8 @@ async function displayProfile(uid) {
         bio.textContent = data.bio;
         bio.hidden = !data.bio;
         edit.hidden = profile?.uid !== data.uid;
+        challenge.hidden = data.friendship?.relationship !== 'friend';
+        challenge.href = internalPath('/#challenge-' + data.uid);
         record.replaceChildren(...Object.entries(data.record).map(([key, value]) => {
             const item = document.createElement('div');
             const title = document.createElement('dt');
@@ -993,11 +1001,11 @@ async function displayProfile(uid) {
 }
 
 function enableSocial() {
-    byId('friends-link').hidden = byId('friends-panel').hidden = byId('ratings-panel').hidden = false;
+    byId('friends-search-panel').hidden = byId('friends-list-panel').hidden = byId('ratings-panel').hidden = false;
     const showFriends = () => updateFriends().catch(error => { byId('friends-error').textContent = error.message; });
     showFriends();
     updateRatings();
-    setInterval(() => { if (!socialBusy && !document.hidden && !byId('home').hidden) showFriends(); }, 10000);
+    setInterval(() => { if (!socialBusy && !document.hidden && !byId('friends-panel').hidden) showFriends(); }, 10000);
     byId('player-search').addEventListener('submit', async event => {
         event.preventDefault();
         if (socialBusy) return;
@@ -1079,8 +1087,12 @@ function lobbyViews() {
             show('my-games');
             byId('my-games').scrollIntoView({ block: 'nearest' });
         }
+        const opponent = /^#challenge-([1-9]\d{0,18})$/.exec(location.hash)?.[1];
+        if (opponent && profile && !byId('home').hidden) prepareChallenge(opponent);
     };
-    window.addEventListener('hashchange', showLobbyFragment);
+    window.addEventListener('hashchange', () => {
+        if (location.pathname === '/') applyRoute();
+    });
     byId('games-link').addEventListener('click', () => { show('my-games'); });
 }
 
@@ -1116,6 +1128,7 @@ function applyRoute() {
     const nextGame = gamePath.exec(location.pathname)?.[1];
     const viewPlayer = playerPath.exec(location.pathname)?.[1];
     const settingsPage = settingsPath.test(location.pathname);
+    const friendsPage = friendsPath.test(location.pathname) || location.pathname === '/' && location.hash === '#friends-panel';
     const puzzlePage = puzzlePath.test(location.pathname);
     const tvPage = tvPath.test(location.pathname);
     const leaderboardPage = leaderboardPath.test(location.pathname);
@@ -1134,7 +1147,9 @@ function applyRoute() {
         gameId = nextGame;
         resetGameView();
     }
-    byId('home').hidden = !!(statusPage || gameId || viewPlayer || settingsPage || puzzlePage || tvPage || leaderboardPage || reviewPage || invitationCode || fourPlayerPage);
+    byId('home').hidden = !!(statusPage || gameId || viewPlayer || settingsPage || friendsPage || puzzlePage || tvPage || leaderboardPage || reviewPage || invitationCode || fourPlayerPage);
+    byId('friends-panel').hidden = !friendsPage;
+    byId('friends-signin').hidden = !!profile || embedded;
     byId('four-player').hidden = !fourPlayerPage;
     fourPlayer?.onRoute(!!fourPlayerPage, fourPlayerPage?.[1]);
     byId('open-invitation').hidden = !invitationCode;
@@ -1167,11 +1182,10 @@ function applyRoute() {
         showLeaderboard();
     } else if (reviewPage) {
         if (positionReview) requestAnimationFrame(() => positionReview.redraw());
-    } else if (puzzlePage || tvPage || fourPlayerPage) {
+    } else if (puzzlePage || tvPage || fourPlayerPage || friendsPage) {
         return;
     } else {
         showLobbyFragment();
-        if (location.hash === '#friends-panel' && profile) byId('friends-panel').scrollIntoView();
         if (profile) {
             updateRecent();
             routeTimers.push(setInterval(updateRecent, 5000));
@@ -1242,7 +1256,7 @@ async function initialize() {
                 event.altKey || event.shiftKey || link.target || link.hasAttribute('download')) return;
             const url = new URL(link.href);
             if (url.origin !== location.origin || !(url.pathname === '/' || statusPath.test(url.pathname) ||
-                gamePath.test(url.pathname) || playerPath.test(url.pathname) || settingsPath.test(url.pathname) ||
+                gamePath.test(url.pathname) || playerPath.test(url.pathname) || settingsPath.test(url.pathname) || friendsPath.test(url.pathname) ||
                 puzzlePath.test(url.pathname) || tvPath.test(url.pathname) || leaderboardPath.test(url.pathname) || fourPlayerPath.test(url.pathname) ||
                 positionReviewPath.test(url.pathname) || invitationPath.test(url.pathname))) return;
             event.preventDefault();

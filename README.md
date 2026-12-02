@@ -37,7 +37,7 @@ In 4 Player Chess, create a casual Teams room from the site or with `/chess four
 
 Set a unique username in Settings and look up players by `@username`. Your account UID stays the same. From the Analysis board, load a PGN or FEN and use Stockfish 19 to evaluate any standard position. The imported game is processed locally and only the selected position is sent to Stockfish when you ask for engine analysis.
 
-Find players by display name or UID under **Friends** or with `/chess friends search`. The recipient accepts the request in either client. Friends can then start a challenge from the web board.
+Find players by display name, `@username`, or UID under **Friends** or with `/chess friends search`. The recipient accepts the request in either client. Challenge a friend from their profile or enter an exact `@username` or UID in the lobby.
 
 In **Settings → Privacy**, choose who can send direct challenges and rematches. The choice applies to the website, Activity, and Discord commands. Invitations already sent remain actionable until their deadline. Quick pairing uses the controls in its own panel.
 

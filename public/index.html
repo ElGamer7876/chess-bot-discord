@@ -7,9 +7,9 @@
     <title>Chess on Discord</title>
     <link rel="icon" type="image/png" href="/assets/chess-icon.png">
     <script src="/theme.js?v=3"></script>
-    <link rel="stylesheet" href="/styles.css?v=11">
+    <link rel="stylesheet" href="/styles.css?v=12">
     <link rel="stylesheet" href="/generated/board.css">
-    <script type="module" src="/app.js?v=21"></script>
+    <script type="module" src="/app.js?v=22"></script>
 </head>
 <body>
     <header class="top" id="top">
@@ -17,7 +17,7 @@
             <a class="wordmark" href="/">Play</a>
             <div class="nav-pages">
                 <a href="/#my-games" id="games-link">My games</a>
-                <a href="/#friends-panel" id="friends-link" hidden>Friends</a>
+                <a href="/friends" id="friends-link">Friends</a>
                 <a href="/puzzles">Puzzles</a>
                 <a href="/four-player">4 Player</a>
                 <a href="/review">Analysis</a>
@@ -115,8 +115,8 @@
                     <form id="challenge">
                         <label><input id="challenge-open" type="checkbox"> Create an open link</label>
                         <div id="challenge-rival">
-                            <label for="rival-uid">Your opponent’s UID</label>
-                            <input id="rival-uid" required inputmode="numeric" pattern="[1-9][0-9]{0,18}" placeholder="e.g. 1">
+                            <label for="rival-uid">Opponent’s @username or UID</label>
+                            <input id="rival-uid" required maxlength="25" autocapitalize="none" spellcheck="false" placeholder="@username">
                         </div>
                         <label for="challenge-variant">Variant</label>
                         <select id="challenge-variant"><option value="standard">Standard</option><option value="giveaway">Giveaway</option></select>
@@ -208,8 +208,13 @@
                         <div id="preview-board" class="board board-green"></div>
                     </div>
                 </div>
-                <section class="panel lobby-friends" id="friends-panel" hidden>
-                    <h2>Friends</h2>
+            </div>
+        </section>
+        <section class="friends-page" id="friends-panel" aria-labelledby="friends-heading" hidden>
+            <section class="panel">
+                <h1 id="friends-heading">Friends</h1>
+                <p id="friends-signin" hidden><a href="/auth/login?next=%2Ffriends">Sign in with Discord</a> to find players and manage requests.</p>
+                <div id="friends-search-panel" hidden>
                     <form id="player-search" role="search" aria-label="Find players">
                         <label for="player-query">Name, @username or UID</label>
                         <div class="form-row">
@@ -218,11 +223,13 @@
                         </div>
                     </form>
                     <div id="search-results" hidden><h3>Search results</h3><ul class="people" id="found-players"></ul></div>
-                    <h3>Requests and friends</h3>
-                    <ul class="people" id="friends"></ul>
-                    <p class="error" id="friends-error" role="status"></p>
-                </section>
-            </div>
+                </div>
+                <p class="error" id="friends-error" role="status"></p>
+            </section>
+            <section class="panel" id="friends-list-panel" hidden>
+                <h2>Requests and friends</h2>
+                <ul class="people" id="friends"></ul>
+            </section>
         </section>
         <section class="panel leaderboard" id="open-invitation" aria-labelledby="open-invitation-title" hidden>
             <h1 id="open-invitation-title">Open challenge</h1>
@@ -513,6 +520,7 @@
                         <a class="primary" id="edit-profile" href="/settings#profile-settings" hidden>Edit profile</a>
                     </div>
                     <p class="profile-bio" id="profile-bio" hidden></p>
+                    <a id="profile-challenge" class="primary" href="/" hidden>Challenge</a>
                     <div class="person-actions" id="profile-friendship" hidden></div>
                     <p class="error" id="profile-friendship-error" role="status"></p>
                     <dl class="profile-record" id="profile-record" hidden></dl>

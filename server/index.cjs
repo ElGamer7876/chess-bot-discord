@@ -152,7 +152,7 @@ app.get('/auth/callback', asyncRoute(async (req, res) => {
 }));
 
 function safeReturn(path) {
-    if (['/privacy', '/settings', '/puzzles', '/tv', '/leaderboard', '/review', '/four-player'].includes(path)) return path;
+    if (['/privacy', '/settings', '/friends', '/puzzles', '/tv', '/leaderboard', '/review', '/four-player'].includes(path)) return path;
     return typeof path === 'string' && (/^\/(?:games|partidas|players)\/[1-9][0-9]{0,18}$/.test(path) ||
         /^\/(?:challenge|four-player)\/[a-f0-9]{32}$/.test(path)) ? path : '/';
 }
@@ -252,10 +252,15 @@ app.get('/api/games', asyncRoute(async (req, res) => {
 }));
 app.post('/api/games', asyncRoute(async (req, res) => {
     const user = await requireSession(req);
-    if (!req.is('application/json') || typeof req.body?.rivalUid !== 'string') {
-        throw new GameError('Enter your opponent’s UID.');
+    const opponent = req.body?.opponent ?? req.body?.rivalUid;
+    if (!req.is('application/json') || typeof opponent !== 'string') throw new GameError('Enter your opponent’s @username or UID.');
+    let rivalUid = opponent.trim();
+    if (rivalUid.startsWith('@')) {
+        const [player] = await findPlayers(user.uid, rivalUid);
+        if (!player) throw new GameError('No player found with that username.', 404);
+        rivalUid = player.uid;
     }
-    const { rivalUid, minutes, increment, days, untimed, preset, rated, color, requestId, variant } = req.body;
+    const { minutes, increment, days, untimed, preset, rated, color, requestId, variant } = req.body;
     res.status(201).json(await changeGame(user, { operation: 'challenge', rivalUid, minutes, increment, days, untimed, preset, rated, color, requestId, variant }));
 }));
 app.post('/api/open-challenges', asyncRoute(async (req, res) => {
@@ -377,7 +382,7 @@ app.get('/api/status', asyncRoute(async (_req, res) => {
     res.json({ api: 'operational', database, bot, observedAt, checkedAt: new Date().toISOString() });
 }));
 
-app.get(['/games/:id', '/partidas/:id', '/settings', '/players/:uid', '/puzzles', '/tv', '/leaderboard', '/review', '/challenge/:code'], (_req, res) => res.sendFile(join(root, 'index.html')));
+app.get(['/games/:id', '/partidas/:id', '/settings', '/friends', '/players/:uid', '/puzzles', '/tv', '/leaderboard', '/review', '/challenge/:code'], (_req, res) => res.sendFile(join(root, 'index.html')));
 app.get('/status', (_req, res) => res.sendFile(join(root, 'index.html')));
 app.get(['/four-player', '/four-player/:code'], (_req, res) => res.sendFile(join(root, 'index.html')));
 app.get(['/terms', '/terminos'], (_req, res) => res.sendFile(join(root, 'terminos.html')));

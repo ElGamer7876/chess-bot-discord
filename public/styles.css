@@ -80,11 +80,11 @@ h2{font-size:1.15rem;margin-bottom:.8rem}
 h3{font-size:.9rem;margin:1rem 0 .5rem}
 p,label,footer{color:var(--muted)}
 .lobby,.game-layout{display:grid;gap:1rem;align-items:start}
-.lobby{grid-template-columns:repeat(4,minmax(0,1fr));grid-template-areas:"side app app table" "friends friends friends friends"}
+.lobby{grid-template-columns:repeat(4,minmax(0,1fr));grid-template-areas:"side app app table"}
 .lobby__app{grid-area:app;min-width:0}
 .lobby__table{grid-area:table}
 .lobby__side{grid-area:side;margin-top:2em}
-.lobby-friends{grid-area:friends}
+.friends-page{display:grid;gap:1rem;width:min(100%,48rem);margin:1rem auto}
 .lobby-actions,.lobby-account{display:grid;gap:1rem;min-width:0}
 .lobby-tabs{display:flex}
 .lobby-tabs button{flex:1;min-width:0;background:none;border-radius:0;border-bottom:2px solid transparent;color:var(--muted);font-weight:400;padding:.4em .25em}
@@ -271,7 +271,7 @@ footer{border-top:1px solid var(--border);padding-block:1rem;font-size:.9rem}
 .policy-index ul{display:flex;flex-wrap:wrap;gap:.55rem 1.4rem;list-style:none;margin:0;padding:0}
 .policy section{scroll-margin-top:1rem}
 @media(max-width:920px){
-    .lobby{grid-template-columns:minmax(0,1.6fr) minmax(195px,1fr);grid-template-areas:"app table" "side side" "friends friends"}
+    .lobby{grid-template-columns:minmax(0,1.6fr) minmax(195px,1fr);grid-template-areas:"app table" "side side"}
     .lobby-account{grid-template-columns:1fr 1fr}
     .lobby__side{margin-top:0}
     .game-layout{grid-template-columns:minmax(0,2fr) minmax(190px,1fr);grid-template-areas:"board panel" "summary summary"}
@@ -282,7 +282,7 @@ footer{border-top:1px solid var(--border);padding-block:1rem;font-size:.9rem}
     nav{flex-wrap:wrap;padding-block:.65rem;gap:.55rem}
     .nav-pages,.links{gap:.55rem .8rem}
     .lobby,.game-layout{grid-template-columns:minmax(0,1fr)}
-    .lobby{grid-template-areas:"app" "table" "side" "friends"}
+    .lobby{grid-template-areas:"app" "table" "side"}
     .lobby-account{grid-template-columns:1fr}
     .game-layout{grid-template-areas:"clock-top" "board" "clock-bottom" "summary" "moves";row-gap:.5rem}
     .game-panel{display:contents}
