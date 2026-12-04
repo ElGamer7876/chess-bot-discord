@@ -56,6 +56,8 @@ let fourPlayer;
 let premove;
 let noticeBusy = false;
 let challengeConfigured = false;
+let playAction;
+const playActions = { open: 'new-open-game', friend: 'new-friend-game', engine: 'new-engine-game' };
 
 async function api(path, body) {
     const headers = {};
@@ -595,28 +597,33 @@ function choosePace(value) {
     byId('challenge-color-field').hidden = rated.value === 'rated';
 }
 
-function prepareChallenge(uid) {
-    const open = byId('challenge-open');
-    if (open.checked) {
-        open.checked = false;
-        open.dispatchEvent(new Event('change'));
+function selectPlayAction(action, focus = true) {
+    playAction = action;
+    const open = action === 'open';
+    const challenge = open || action === 'friend';
+    for (const [mode, button] of Object.entries(playActions)) {
+        byId(button).setAttribute('aria-expanded', String(mode === action));
     }
+    byId('challenge-panel').hidden = !challenge;
+    byId('engine-panel').hidden = action !== 'engine';
+    byId('challenge-heading').textContent = open ? 'Create a game' : 'Challenge a friend';
+    byId('challenge-rival').hidden = byId('rival-uid').disabled = open;
+    byId('challenge-link-help').hidden = !open;
+    byId('challenge-submit').textContent = open ? 'Create game' : 'Send challenge';
+    if (focus && action) byId(open ? 'challenge-variant' : action === 'friend' ? 'rival-uid' : 'engine-pace').focus();
+}
+
+function prepareChallenge(uid) {
+    selectPlayAction('friend', false);
     byId('rival-uid').value = uid;
     byId('challenge-pace').focus();
 }
 
 function allowChallenges() {
-    byId('challenge-panel').hidden = false;
     byId('sign-in-panel').hidden = true;
-    const link = byId('challenge-open');
     byId('challenge-variant').addEventListener('change', event => {
         byId('giveaway-rules').hidden = event.target.value !== 'giveaway';
         choosePace(byId('challenge-pace').value);
-    });
-    link.addEventListener('change', () => {
-        byId('challenge-rival').hidden = byId('rival-uid').disabled = link.checked;
-        byId('challenge').querySelector('button[type=submit]').lastChild.textContent =
-            link.checked ? 'Create challenge link' : 'Send challenge';
     });
     byId('challenge-pace').addEventListener('change', event => {
         challengeConfigured = true;
@@ -639,8 +646,10 @@ function allowChallenges() {
             color: byId('challenge-color').value,
             requestId: crypto.randomUUID(),
         };
-        const target = link.checked ? '/api/open-challenges' : '/api/games';
-        if (!link.checked) request.opponent = byId('rival-uid').value;
+        const open = playAction === 'open';
+        const target = open ? '/api/open-challenges' : '/api/games';
+        if (open) request.listed = byId('challenge-listed').checked;
+        else request.opponent = byId('rival-uid').value;
         if (pace === 'custom') Object.assign(request, {
             minutes: byId('challenge-minutes').valueAsNumber, increment: byId('challenge-increment').valueAsNumber,
         });
@@ -1073,6 +1082,48 @@ async function updateRecent() {
     }
 }
 
+let listedBusy = false;
+let listedSignature;
+async function updateLobbyChallenges() {
+    if (listedBusy || byId('home').hidden || byId('lobby-games').hidden) return;
+    listedBusy = true;
+    const status = byId('lobby-games-status');
+    const table = byId('lobby-games-table');
+    try {
+        const challenges = await api('/api/open-challenges');
+        const signature = JSON.stringify(challenges);
+        if (signature !== listedSignature) {
+            byId('lobby-games-list').replaceChildren(...challenges.map(challenge => {
+                const row = document.createElement('tr');
+                const player = row.insertCell();
+                player.textContent = challenge.creator;
+                if (challenge.elo !== null) {
+                    const rating = document.createElement('small');
+                    rating.textContent = ' ' + challenge.elo + (challenge.provisional ? '?' : '');
+                    if (challenge.provisional) rating.title = 'Provisional Elo';
+                    player.append(rating);
+                }
+                row.insertCell().textContent = controlLabel(challenge.control);
+                row.insertCell().textContent = [challenge.variant === 'giveaway' ? 'Giveaway' : '', challenge.rated ? 'Rated' : 'Casual'].filter(Boolean).join(' · ');
+                const link = document.createElement('a');
+                link.href = internalPath('/challenge/' + challenge.code);
+                link.textContent = 'Join';
+                link.setAttribute('aria-label', 'Join game by ' + challenge.creator);
+                row.insertCell().append(link);
+                return row;
+            }));
+            listedSignature = signature;
+        }
+        table.hidden = !challenges.length;
+        status.textContent = challenges.length ? '' : 'No open games. Create one to get started.';
+    } catch {
+        table.hidden = true;
+        status.textContent = 'Could not load open games. Trying again…';
+    } finally {
+        listedBusy = false;
+    }
+}
+
 function lobbyViews() {
     const buttons = document.querySelectorAll('[data-lobby-view]');
     const show = selected => {
@@ -1081,6 +1132,7 @@ function lobbyViews() {
             button.setAttribute('aria-pressed', String(active));
             byId(button.dataset.lobbyView).hidden = !active;
         }
+        if (selected === 'lobby-games') void updateLobbyChallenges();
     };
     for (const button of buttons) button.addEventListener('click', () => show(button.dataset.lobbyView));
     showLobbyFragment = () => {
@@ -1188,6 +1240,8 @@ function applyRoute() {
         return;
     } else {
         showLobbyFragment();
+        void updateLobbyChallenges();
+        routeTimers.push(setInterval(updateLobbyChallenges, 5000));
         if (profile) {
             updateRecent();
             routeTimers.push(setInterval(updateRecent, 5000));
@@ -1214,6 +1268,13 @@ async function initialize() {
     document.documentElement.dataset.boardFallback = '';
     board(byId('preview-board'), startFen, false);
     lobbyViews();
+    for (const [action, id] of Object.entries(playActions)) {
+        byId(id).addEventListener('click', () => {
+            if (profile?.username) selectPlayAction(playAction === action ? undefined : action);
+            else if (profile) navigate('/settings#username-form');
+            else if (!embedded) byId('login').focus();
+        });
+    }
     setupSettings();
     byId('join-invitation').addEventListener('click', () => actOnInvitation('accept'));
     byId('cancel-invitation').addEventListener('click', () => actOnInvitation('cancel'));
@@ -1251,6 +1312,7 @@ async function initialize() {
             else if (profile && preset !== 'custom') playModes?.pick(preset);
             else if (profile) {
                 challengeConfigured = true;
+                selectPlayAction('open', false);
                 choosePace('custom');
                 byId('challenge-minutes').focus();
             } else if (!embedded) byId('login').focus();
@@ -1300,7 +1362,7 @@ async function initialize() {
         tv = createTv({ api, clock, boardLibrary: () => boardLibrary, renderSquares: board, internalPath, controlLabel, showPlayerName });
         tv.setActive(tvPath.test(location.pathname));
     }).catch(() => { byId('tv-status').textContent = 'Chess TV could not load. Reload and try again.'; });
-    import('/play-modes.js?v=4').then(({ createPlayModes }) => {
+    import('/play-modes.js?v=5').then(({ createPlayModes }) => {
         playModes = createPlayModes({
             api, navigate, signedIn: () => !!profile, gameState: () => ({ game, reviewPly }),
             boardLibrary: () => boardLibrary, renderSquares: board, promotionMove,

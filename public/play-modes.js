@@ -5,6 +5,7 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
     let inLobby = false;
     let queueBusy = false;
     let ready = false;
+    let engineBusy = false;
     let currentGame;
     let lastChat = '';
     let lastChatPoll = 0;
@@ -20,16 +21,25 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
         tile.append(count);
     }
 
+    function showEngineAvailability(message = '') {
+        byId('engine-start').disabled = !ready || engineBusy;
+        const status = byId('engine-availability');
+        status.textContent = message;
+        status.hidden = !message;
+    }
+
     async function updateCounts() {
         try {
             const { modes, engine } = await api('/api/lobby');
             ready = engine;
-            byId('engine-panel').hidden = !signedIn() || !ready;
+            showEngineAvailability(ready ? '' : 'Stockfish is temporarily unavailable.');
             for (const tile of tiles) {
                 const count = modes[tile.dataset.pace];
                 if (count) tile.querySelector('.mode-count').textContent = count.playing + ' playing | ' + count.waiting + ' waiting';
             }
         } catch {
+            ready = false;
+            showEngineAvailability('Could not reach Stockfish. Trying again…');
             for (const tile of tiles) tile.querySelector('.mode-count').textContent = '';
         }
     }
@@ -96,10 +106,10 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
     engineForm.addEventListener('change', syncEngine);
     engineForm.addEventListener('submit', async event => {
         event.preventDefault();
-        if (!ready) return;
-        const button = engineForm.querySelector('button[type=submit]');
+        if (!ready || engineBusy) return;
         const errorText = byId('engine-error');
-        button.disabled = true;
+        engineBusy = true;
+        showEngineAvailability();
         errorText.textContent = '';
         try {
             const level = byId('engine-level').value;
@@ -116,7 +126,8 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
         } catch (error) {
             errorText.textContent = error.message;
         } finally {
-            button.disabled = false;
+            engineBusy = false;
+            byId('engine-start').disabled = !ready;
         }
     });
 
@@ -281,7 +292,6 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
             }
             byId('queue-panel').hidden = !signedIn();
             if (inLobby) {
-                byId('engine-panel').hidden = !signedIn() || !ready;
                 if (!wasLobby || !ready) updateCounts();
                 if (signedIn()) queue('poll');
             }

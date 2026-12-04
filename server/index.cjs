@@ -14,7 +14,7 @@ const { webNotices, readNotice, leaseDiscordNotices, finishDiscordNotice } = req
 const { leaseDailyNotices, finishDailyNotice } = require('./daily-notices.cjs');
 const { reportFairPlay, scanFairPlayGame, fairPlayReview } = require('./fair-play.mjs');
 const { liveGames } = require('./tv.cjs');
-const { createOpenChallenge, openChallenge, changeOpenChallenge } = require('./open-challenges.cjs');
+const { createOpenChallenge, openChallenge, changeOpenChallenge, listedChallenges } = require('./open-challenges.cjs');
 const { createFourPlayer, fourPlayerRoom } = require('./four-player.cjs');
 
 const app = express();
@@ -280,6 +280,7 @@ app.post('/api/games', asyncRoute(async (req, res) => {
     const { minutes, increment, days, untimed, preset, rated, color, requestId, variant } = req.body;
     res.status(201).json(await changeGame(user, { operation: 'challenge', rivalUid, minutes, increment, days, untimed, preset, rated, color, requestId, variant }));
 }));
+app.get('/api/open-challenges', asyncRoute(async (_req, res) => res.json(await listedChallenges())));
 app.post('/api/open-challenges', asyncRoute(async (req, res) => {
     if (!req.is('application/json') || !req.body) throw new GameError('Enter a time control.');
     res.status(201).json(await createOpenChallenge(await webPlayer(req), req.body));

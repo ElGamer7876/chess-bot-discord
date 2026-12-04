@@ -27,7 +27,7 @@ Player UIDs and game numbers start at 1 and are shared by the bot, Activity, and
 
 Use `/chess challenge` in Discord, or challenge a player by UID in the Activity or on the website. Direct challenges support a custom Daily clock of 1–14 days per move and casual games without a clock. Pending challenges and games you can continue appear in **My games**. The opponent can accept on the board or with `/chess accept`. New challenges expire after ten minutes, or one day for Daily and untimed challenges. Existing links to games remain valid.
 
-Choose **Create an open link** for an invitation you can share, or use `/chess openchallenge` to post one in Discord. The first signed-in player to accept starts the game. The creator can cancel an invitation while it is open.
+Choose **Create a game** for a shareable invitation or use `/chess openchallenge` to post one in Discord. Enable **List this game in the public lobby** to show the invitation, time control, and rating under **Lobby**. Use **Challenge a friend** for a direct invitation. The first signed-in player to accept an open challenge starts the game. The creator can cancel an invitation while it is open.
 
 Choose Bullet (1+0), Blitz (3+2), Rapid (10+5), Daily (one day for each move), or a custom live clock. Custom live clocks are classified using the [Lichess time-control thresholds](https://lichess.org/faq#time-controls). Each rating starts at 1500. Its K-factor is 80 for the first eight rated games in that category, 48 for the next twelve, and 32 afterward. Casual games and games created before ratings were introduced do not affect Elo.
 
@@ -67,7 +67,7 @@ Fair play reports can be filed by participants in human games. The service keeps
 
 The public **Leaderboard** shows up to 50 players by Elo for each time category. Players appear after completing a rated game if their profile is public. Integrations can read it without signing in at `GET /api/leaderboard?mode=blitz`.
 
-Quick pairing offers an optional minimum and maximum opponent Elo. Each player’s range must allow the other player. For a game against Stockfish, specify a minimum and maximum Elo in the lobby or use `/chess bot minelo:1200 maxelo:1800`. The engine picks a value from the range once per game and that game is casual.
+In **Pairing options**, set the rated or casual mode and an optional opponent Elo range, then pick a time control. Each player’s range must allow the other player. Under **Play against Stockfish**, specify a minimum and maximum Elo or use `/chess bot minelo:1200 maxelo:1800`. The engine picks a value from the range once per game and that game is casual.
 
 Signed-in players can open another player’s profile to see their record against that opponent by time category and review up to ten recent matchups.
 

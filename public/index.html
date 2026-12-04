@@ -7,9 +7,9 @@
     <title>Chess on Discord</title>
     <link rel="icon" type="image/png" href="/assets/chess-icon.png">
     <script src="/theme.js?v=3"></script>
-    <link rel="stylesheet" href="/styles.css?v=12">
+    <link rel="stylesheet" href="/styles.css?v=13">
     <link rel="stylesheet" href="/generated/board.css">
-    <script type="module" src="/app.js?v=23"></script>
+    <script type="module" src="/app.js?v=24"></script>
 </head>
 <body>
     <header class="top" id="top">
@@ -57,8 +57,9 @@
                     <h1 id="play-title" class="visually-hidden">Play chess</h1>
                     <div class="lobby-tabs" aria-label="Lobby views">
                         <button type="button" data-lobby-view="open-challenge" aria-pressed="true">Quick pairing</button>
+                        <button type="button" data-lobby-view="lobby-games" aria-pressed="false">Lobby</button>
                         <button type="button" data-lobby-view="my-games" aria-pressed="false">My games</button>
-                        <button type="button" data-lobby-view="daily-games" aria-pressed="false">Correspondence</button>
+                        <button type="button" data-lobby-view="daily-games" aria-pressed="false">Daily</button>
                     </div>
                     <div id="open-challenge" class="lpools" aria-label="Challenge time control">
                         <button class="lpool" type="button" data-pace="bullet" aria-pressed="false"><span class="clock">1+0</span>Bullet</button>
@@ -74,6 +75,13 @@
                         <button class="lpool" type="button" data-pace="30+20" aria-pressed="false"><span class="clock">30+20</span>Classical</button>
                         <button class="lpool" type="button" data-pace="custom" aria-pressed="false">Custom</button>
                     </div>
+                    <section class="panel" id="lobby-games" aria-label="Open games" hidden>
+                        <p id="lobby-games-status" role="status">Loading open games…</p>
+                        <table class="lobby-game-list" id="lobby-games-table" hidden>
+                            <thead><tr><th scope="col">Player</th><th scope="col">Time</th><th scope="col">Game</th><th scope="col" class="visually-hidden">Join</th></tr></thead>
+                            <tbody id="lobby-games-list"></tbody>
+                        </table>
+                    </section>
                     <section class="panel" id="my-games" hidden>
                         <h2 class="visually-hidden">My games</h2>
                         <section id="continue-games" hidden>
@@ -90,34 +98,43 @@
                         <button class="lpool daily-challenge" type="button" data-pace="daily" aria-pressed="false"><span class="clock">1 day per move</span>Daily</button>
                         <ul id="daily-recent" class="plain"><li>Sign in with Discord to see your Daily games.</li></ul>
                     </section>
+                    <section class="panel" id="queue-panel" aria-label="Quick pairing" hidden>
+                        <p id="queue-state" role="status">Choose a time control to find a player.</p>
+                        <button type="button" id="leave-queue" hidden>Cancel search</button>
+                        <details id="queue-options">
+                            <summary>Pairing options</summary>
+                            <p>Applied when you choose a time control.</p>
+                            <label for="queue-rated">Game type</label>
+                            <select id="queue-rated"><option value="rated">Rated</option><option value="casual">Casual</option></select>
+                            <div id="queue-color-field" hidden>
+                                <label for="queue-color">Play as</label>
+                                <select id="queue-color"><option value="random">Either color</option><option value="white">White</option><option value="black">Black</option></select>
+                            </div>
+                            <label><input type="checkbox" id="queue-limit-elo"> Choose opponent Elo range</label>
+                            <div id="queue-elo-range" class="form-row" hidden>
+                                <label>Minimum Elo<input id="queue-min-elo" type="number" min="0" max="5000" value="1200" required></label>
+                                <label>Maximum Elo<input id="queue-max-elo" type="number" min="0" max="5000" value="1800" required></label>
+                            </div>
+                        </details>
+                    </section>
                 </section>
                 <div class="lobby-actions lobby__table">
-                <section class="panel" id="queue-panel" hidden>
-                    <h2>Quick pairing</h2>
-                    <label for="queue-rated">Game type</label>
-                    <select id="queue-rated"><option value="rated">Rated</option><option value="casual">Casual</option></select>
-                    <div id="queue-color-field" hidden>
-                        <label for="queue-color">Play as</label>
-                        <select id="queue-color"><option value="random">Either color</option><option value="white">White</option><option value="black">Black</option></select>
-                    </div>
-                    <label><input type="checkbox" id="queue-limit-elo"> Choose opponent Elo range</label>
-                    <div id="queue-elo-range" class="form-row" hidden>
-                        <label>Minimum Elo<input id="queue-min-elo" type="number" min="0" max="5000" value="1200" required></label>
-                        <label>Maximum Elo<input id="queue-max-elo" type="number" min="0" max="5000" value="1800" required></label>
-                    </div>
-                    <p id="queue-state" role="status">Choose a time control to find a player.</p>
-                    <button type="button" id="leave-queue" hidden>Cancel search</button>
-                </section>
+                <div class="play-actions" role="group" aria-label="Start a game">
+                    <button type="button" id="new-open-game" aria-controls="challenge-panel" aria-expanded="false">Create a game</button>
+                    <button type="button" id="new-friend-game" class="icon-action" aria-controls="challenge-panel" aria-expanded="false"><svg class="action-icon" aria-hidden="true"><use href="/assets/actions.svg#challenge"/></svg>Challenge a friend</button>
+                    <button type="button" id="new-engine-game" aria-controls="engine-panel" aria-expanded="false">Play against Stockfish</button>
+                </div>
                 <section class="panel" id="sign-in-panel">
-                    <h2>Play with a friend</h2>
-                    <p>Sign in to challenge a player or continue a Discord game.</p>
                     <a class="primary" id="login" href="/auth/login">Sign in with Discord</a>
                     <p id="activity-login" role="status" hidden>Connecting to Discord…</p>
                 </section>
                 <section class="panel" id="challenge-panel" hidden>
-                    <h2>Challenge a player</h2>
+                    <h2 id="challenge-heading">Challenge a friend</h2>
                     <form id="challenge">
-                        <label><input id="challenge-open" type="checkbox"> Create an open link</label>
+                        <div id="challenge-link-help" hidden>
+                            <p>Share the link to let another player join.</p>
+                            <label><input id="challenge-listed" type="checkbox"> List this game in the public lobby</label>
+                        </div>
                         <div id="challenge-rival">
                             <label for="rival-uid">Opponent’s @username or UID</label>
                             <input id="rival-uid" required maxlength="25" autocapitalize="none" spellcheck="false" placeholder="@username">
@@ -162,12 +179,13 @@
                             <label for="challenge-color">Play as</label>
                             <select id="challenge-color"><option value="white">White</option><option value="black">Black</option><option value="random">Random</option></select>
                         </div>
-                        <button type="submit" class="icon-action"><svg class="action-icon" aria-hidden="true"><use href="/assets/actions.svg#challenge"/></svg>Send challenge</button>
+                        <button type="submit" class="icon-action"><svg class="action-icon" aria-hidden="true"><use href="/assets/actions.svg#challenge"/></svg><span id="challenge-submit">Send challenge</span></button>
                         <p class="error" id="challenge-error" role="alert"></p>
                     </form>
                 </section>
                 <section class="panel" id="engine-panel" hidden>
                     <h2>Play Stockfish 19</h2>
+                    <p id="engine-availability" role="status" hidden></p>
                     <form id="engine-game">
                         <label for="engine-pace">Time control</label>
                         <select id="engine-pace"></select>
@@ -186,12 +204,12 @@
                             <label for="engine-color">Play as</label>
                             <select id="engine-color"><option value="random">Either color</option><option value="white">White</option><option value="black">Black</option></select>
                         </div>
-                        <button type="submit">Start game</button>
+                        <button type="submit" id="engine-start" disabled>Start game</button>
                         <p class="error" id="engine-error" role="alert"></p>
                     </form>
                 </section>
-                <section class="panel">
-                    <h2>Find a game</h2>
+                <details class="panel lobby-game-lookup">
+                    <summary>Find a game</summary>
                     <form id="lookup">
                         <label for="game-id">Game number</label>
                         <div class="form-row">
@@ -199,7 +217,7 @@
                             <button type="submit" class="icon-action"><svg class="action-icon" aria-hidden="true"><use href="/assets/actions.svg#search"/></svg>Open game</button>
                         </div>
                     </form>
-                </section>
+                </details>
                 </div>
                 <div class="lobby-account lobby__side">
                     <section class="panel" id="ratings-panel" hidden>

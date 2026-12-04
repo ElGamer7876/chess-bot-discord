@@ -152,6 +152,7 @@ CREATE TABLE IF NOT EXISTS open_challenges (
     UNIQUE (creator_uid, request_id)
 );
 ALTER TABLE open_challenges ADD COLUMN IF NOT EXISTS variant text NOT NULL DEFAULT 'standard';
+ALTER TABLE open_challenges ADD COLUMN IF NOT EXISTS listed boolean NOT NULL DEFAULT false;
 
 CREATE TABLE IF NOT EXISTS service_heartbeats (
     service text PRIMARY KEY,

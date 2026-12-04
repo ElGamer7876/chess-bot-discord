@@ -86,6 +86,16 @@ p,label,footer{color:var(--muted)}
 .lobby__side{grid-area:side;margin-top:2em}
 .friends-page{display:grid;gap:1rem;width:min(100%,48rem);margin:1rem auto}
 .lobby-actions,.lobby-account{display:grid;gap:1rem;min-width:0}
+.lobby-actions{padding-top:2.55rem}
+.play-actions{display:grid;gap:.55rem}
+.play-actions button{background:var(--panel);color:var(--ink);border:1px solid var(--border);padding:.72rem .5rem;font-weight:500}
+.play-actions button:hover,.play-actions button[aria-expanded=true]{color:var(--tab-accent);border-color:currentColor}
+.lobby-game-lookup summary,#queue-options summary{cursor:pointer;color:var(--accent)}
+.lobby-game-lookup form{margin-top:.8rem}
+#queue-panel{padding:.65rem .85rem}
+#queue-options{margin-top:.5rem}
+#queue-options p{margin:.45rem 0;color:var(--muted);font-size:.88em}
+#challenge-rival input,#challenge-color-field select{width:100%;margin-bottom:.65rem}
 .lobby-tabs{display:flex}
 .lobby-tabs button{flex:1;min-width:0;background:none;border-radius:0;border-bottom:2px solid transparent;color:var(--muted);font-weight:400;padding:.4em .25em}
 .lobby-tabs button[aria-pressed=true]{color:var(--tab-accent);border-color:currentColor}
@@ -103,10 +113,16 @@ p,label,footer{color:var(--muted)}
 .daily-challenge{width:100%;margin-bottom:.6rem}
 .mode-count{font-size:clamp(.56rem,1vw,.74rem);line-height:1.2;white-space:nowrap;margin-top:.2rem}
 .lpool[data-waiting]{outline:2px solid var(--tab-accent);outline-offset:-2px}
-#queue-state{margin:.65rem 0 .2rem}
-:is(#queue-panel,#engine-game,#challenge-color-field) select{width:100%;margin-bottom:.5rem}
+#queue-state{margin:.1rem 0 .2rem}
+#queue-options select{max-width:100%;margin-bottom:.5rem}
+:is(#engine-game,#challenge-color-field) select{width:100%;margin-bottom:.5rem}
 #engine-game input[type=number]{width:100%;margin-bottom:.5rem}
 .lobby__app > .panel{margin-top:9px}
+.lobby-game-list{width:100%;border-collapse:collapse;text-align:start}
+.lobby-game-list th,.lobby-game-list td{padding:.4rem .3rem;border-bottom:1px solid var(--border);text-align:start}
+.lobby-game-list td:first-child{overflow-wrap:anywhere}
+.lobby-game-list small{color:var(--muted)}
+#lobby-games-status:empty{margin:0}
 .challenge-clock{margin-bottom:.65rem;display:grid;grid-template-columns:1fr 1fr}
 .challenge-clock input{display:block;width:100%;margin-top:.25rem}
 #challenge > input,#challenge > select{display:block;width:100%;margin-bottom:.65rem}
@@ -283,6 +299,7 @@ footer{border-top:1px solid var(--border);padding-block:1rem;font-size:.9rem}
     .nav-pages,.links{gap:.55rem .8rem}
     .lobby,.game-layout{grid-template-columns:minmax(0,1fr)}
     .lobby{grid-template-areas:"app" "table" "side"}
+    .lobby-actions{padding-top:0}
     .lobby-account{grid-template-columns:1fr}
     .game-layout{grid-template-areas:"clock-top" "board" "clock-bottom" "summary" "moves";row-gap:.5rem}
     .game-panel{display:contents}
