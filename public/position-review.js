@@ -1,4 +1,4 @@
-import { variants } from '/variants.mjs?v=2';
+import { variants } from '/variants.mjs?v=3';
 
 const byId = id => document.getElementById(id);
 
@@ -53,6 +53,8 @@ export function createPositionReview({ boardLibrary, renderSquares, promotionMov
     function moveOnBoard(from, to) {
         const current = line[ply];
         if (promotionMove(current.fen, from, to)) {
+            const forcedRole = variants[current.rules]?.promotion;
+            if (forcedRole) return tryMove(from + to + forcedRole);
             promotion = from + to;
             selected = undefined;
             showPosition();

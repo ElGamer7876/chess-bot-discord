@@ -16,6 +16,7 @@ const variantNames = {
     standard: 'Standard', chess960: 'Chess960', crazyhouse: 'Crazyhouse', kingofthehill: 'King of the Hill',
     '3check': 'Three-Check', giveaway: 'Giveaway (Antichess)', atomic: 'Atomic', horde: 'Horde', racingkings: 'Racing Kings',
     duck: 'Duck Chess', nocastling: 'No Castling', torpedo: 'Torpedo', sideways: 'Sideways Pawns',
+    shatranj: 'Shatranj', chaturanga: 'Chaturanga', hoppelpoppel: 'Hoppel-Poppel',
 };
 const variantOption = option => option.setName('variant').setDescription('Choose a chess variant')
     .addChoices(...Object.entries(variantNames).map(([value, name]) => ({ name, value })));

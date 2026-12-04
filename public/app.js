@@ -1,4 +1,4 @@
-import { variants, variantName } from '/variants.mjs?v=2';
+import { variants, variantName } from '/variants.mjs?v=3';
 
 const byId = id => document.getElementById(id);
 const files = 'abcdefgh';
@@ -146,6 +146,11 @@ function moveOnBoard(from, to) {
     if (!canMove() || sending) return;
     clearStagedMove();
     if (promotionMove(game.fen, from, to)) {
+        const forcedRole = variants[game.variant]?.promotion;
+        if (forcedRole) {
+            void act('move', from + to + forcedRole);
+            return;
+        }
         lichessBoard?.set({ fen: game.fen });
         byId('promotion-control').hidden = false;
         const picker = byId('promotion');
@@ -268,7 +273,7 @@ async function loadChessground() {
     const root = document.documentElement;
     root.dataset.boardFallback = '';
     try {
-        boardLibrary = await import('/generated/board.js?v=7');
+        boardLibrary = await import('/generated/board.js?v=8');
         delete root.dataset.boardFallback;
         boardLibrary.Chessground(byId('preview-lichess'), { fen: startFen, viewOnly: true, drawable: { enabled: false } });
         if (game) showGame(game);
@@ -1477,7 +1482,7 @@ async function initialize() {
         const current = fourPlayerPath.exec(location.pathname);
         fourPlayer.onRoute(!!current, current?.[1]);
     }).catch(() => { byId('four-player-error').textContent = 'The four-player board could not load. Reload and try again.'; });
-    import('/position-review.js?v=6').then(({ createPositionReview }) => {
+    import('/position-review.js?v=7').then(({ createPositionReview }) => {
         positionReview = createPositionReview({ boardLibrary: () => boardLibrary, renderSquares: board, promotionMove, api, signedIn: () => !!profile });
         positionReview.open();
     }).catch(() => { byId('import-feedback').textContent = 'Review could not load. Reload and try again.'; });
@@ -1485,7 +1490,7 @@ async function initialize() {
         tv = createTv({ api, clock, boardLibrary: () => boardLibrary, renderSquares: board, internalPath, controlLabel, showPlayerName });
         tv.setActive(tvPath.test(location.pathname));
     }).catch(() => { byId('tv-status').textContent = 'Chess TV could not load. Reload and try again.'; });
-    import('/play-modes.js?v=7').then(({ createPlayModes }) => {
+    import('/play-modes.js?v=8').then(({ createPlayModes }) => {
         playModes = createPlayModes({
             api, navigate, signedIn: () => !!profile, gameState: () => ({ game, reviewPly }),
             boardLibrary: () => boardLibrary, renderSquares: board, promotionMove,

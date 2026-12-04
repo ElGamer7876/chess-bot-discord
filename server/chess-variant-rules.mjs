@@ -2,7 +2,7 @@ import { Castles, Position } from 'chessops/chess';
 import { isDrop } from 'chessops/types';
 import { opposite, squareFile, squareRank } from 'chessops/util';
 
-class ChessVariant extends Position {
+export class ChessVariant extends Position {
     static fromSetup(setup) {
         const position = new this();
         if (setup) position.setupUnchecked(setup);

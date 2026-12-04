@@ -37,6 +37,8 @@ In 4 Player Chess, pick Teams or Free-for-All. Create a public or private room, 
 
 In Teams, Red and Yellow face Blue and Green. In Free-for-All, all other players are opponents. Points determine placement, and Free-for-All has its own ratings per clock. Pawns promote on the eighth rank, and gray pieces belonging to eliminated players still occupy squares but yield no points when captured.
 
+Shatranj and Chaturanga use ferzes and alfils in place of queens and bishops. Both sets of rules use single-step pawns, ferz-only promotion, and a loss by stalemate. Shatranj also adjudicates a bare king. In Hoppel-Poppel, knights and bishops exchange their capture patterns and keep their normal quiet moves. All three modes support PGN export and interactive review.
+
 Set a unique username in Settings or with `/chess username` before playing. You can look up players by `@username`. Your account UID stays the same. In **Analysis**, play from the starting board or import a PGN or FEN, then play or type alternative moves and download the resulting PGN. The move tree stays in your browser. When you ask Stockfish 19 to evaluate a standard position, only the selected position is sent to the server.
 
 Find players by display name, `@username`, or UID under **Friends** or with `/chess friends search`. The recipient accepts the request in either client. Challenge a friend from their profile or enter an exact `@username` or UID in the lobby.

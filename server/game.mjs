@@ -141,7 +141,7 @@ function expire(state, { chess }, now) {
 
 function drawClaim({ chess, repetitions }) {
     if (repetitions.get(positionKey(chess)) >= 3) return 'threefold repetition';
-    if (chess.halfmoves >= 100) return 'fifty-move rule';
+    if (chess.halfmoves >= 100 && chess.rules !== 'shatranj' && chess.rules !== 'chaturanga') return 'fifty-move rule';
     return null;
 }
 
@@ -235,11 +235,12 @@ function play(game, uid, operation, move, now) {
     if (state.drawOffer !== uid) state.drawOffer = null;
     const outcome = chess.variantOutcome();
     if (outcome) finish(state, outcome.winner === 'white' ? '1-0' : outcome.winner === 'black' ? '0-1' : '1/2-1/2',
-        state.variant === 'giveaway' ? 'giveaway' : 'variant objective');
+        outcome.reason || (state.variant === 'giveaway' ? 'giveaway' : 'variant objective'));
     else if (chess.isCheckmate()) finish(state, white ? '1-0' : '0-1', 'jaque mate');
     else if (chess.isStalemate()) finish(state, '1/2-1/2', 'ahogado');
     else if (chess.isInsufficientMaterial()) finish(state, '1/2-1/2', 'material insuficiente');
     else if (repeated >= 5) finish(state, '1/2-1/2', 'quíntuple repetición');
+    else if (chess.halfmoves >= 140 && ['shatranj', 'chaturanga'].includes(chess.rules)) finish(state, '1/2-1/2', 'seventy-move rule');
     else if (chess.halfmoves >= 150) finish(state, '1/2-1/2', '75 jugadas');
 }
 

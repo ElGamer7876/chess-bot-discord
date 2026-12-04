@@ -2,14 +2,21 @@ import { parseFen } from 'chessops/fen';
 import { makeVariant } from 'chessops/pgn';
 import { makeSanAndPlay, parseSan } from 'chessops/san';
 import { isDrop } from 'chessops/types';
-import { makeSquare, makeUci, parseUci, squareRank } from 'chessops/util';
+import { charToRole, makeSquare, makeUci, parseSquare, parseUci, squareRank } from 'chessops/util';
 import { castlingSide } from 'chessops/chess';
 import { defaultPosition, setupPosition } from 'chessops/variant';
 import { variants } from '../public/variants.mjs';
 import { DuckPosition } from './duck-rules.mjs';
 import { NoCastling, SidewaysPawns, Torpedo } from './chess-variant-rules.mjs';
+import { Chaturanga, HoppelPoppel, Shatranj } from './divergent-chess-rules.mjs';
 
-const customPositions = { nocastling: NoCastling, sideways: SidewaysPawns, torpedo: Torpedo };
+const customPositions = {
+    nocastling: NoCastling, sideways: SidewaysPawns, torpedo: Torpedo,
+    chaturanga: Chaturanga, shatranj: Shatranj, hoppelpoppel: HoppelPoppel,
+};
+const divergentPieces = {
+    chaturanga: ['bishop', 'queen'], shatranj: ['bishop', 'queen'], hoppelpoppel: ['bishop', 'knight'],
+};
 
 export function pgnVariant(variant, rules) {
     return variants[variant]?.pgn || makeVariant(rules);
@@ -45,16 +52,39 @@ export function variantPosition(variant = 'standard', fen, duck) {
 
 export function parseVariantMove(chess, notation) {
     const coordinates = notation.toLowerCase().replace(/^([a-h][1-8])-([a-h][1-8])/, '$1$2').replace(/[+#]$/, '');
-    return parseUci(coordinates) || parseSan(chess, notation);
+    const move = parseUci(coordinates);
+    if (move) return move;
+    if (divergentPieces[chess.rules]) {
+        const parts = /^([NBQ])([a-h]?)([1-8]?)([-x]?)([a-h][1-8])[+#]?$/.exec(notation);
+        if (parts) {
+            const [, piece, file, rank, capture, target] = parts;
+            const role = charToRole(piece);
+            if (divergentPieces[chess.rules].includes(role)) {
+                const to = parseSquare(target);
+                if ((capture === 'x') !== chess.board.occupied.has(to)) return undefined;
+                const ctx = chess.ctx();
+                const candidates = [...chess.board.pieces(chess.turn, role)].filter(from => {
+                    const name = makeSquare(from);
+                    return (!file || file === name[0]) && (!rank || rank === name[1]) && chess.dests(from, ctx).has(to);
+                });
+                return candidates.length === 1 ? { from: candidates[0], to } : undefined;
+            }
+        }
+    }
+    return parseSan(chess, notation);
 }
 
 export function recordVariantMove(chess, move) {
+    const role = isDrop(move) ? undefined : chess.board.getRole(move.from);
+    const divergent = divergentPieces[chess.rules]?.includes(role);
+    const prefix = divergent ? { queen: 'Q', bishop: 'B', knight: 'N' }[role] : '';
+    const separator = divergent && chess.board.occupied.has(move.to) ? 'x' : '-';
     const lateralPawn = chess.rules === 'sideways' && !isDrop(move) &&
         chess.board.pawn.has(move.from) && squareRank(move.from) === squareRank(move.to);
     const san = makeSanAndPlay(chess, move);
-    if (!lateralPawn) return san;
+    if (!lateralPawn && !divergent) return san;
     const coordinate = makeUci(move);
-    return coordinate.slice(0, 2) + '-' + coordinate.slice(2) + (san.match(/[+#]$/)?.[0] || '');
+    return prefix + coordinate.slice(0, 2) + separator + coordinate.slice(2) + (san.match(/[+#]$/)?.[0] || '');
 }
 
 export function moveSquares(chess, move) {

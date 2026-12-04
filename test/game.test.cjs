@@ -150,6 +150,56 @@ test('Sideways Pawns preserves lateral notation and forbids leaving a king expos
     assert.equal(importPosition(exportReview(review), 'pgn').root.children[0].san, 'd4-c4');
 });
 
+test('Chaturanga and Shatranj use alfils, ferzes, single-step pawns, and ferz-only promotion', () => {
+    for (const variant of ['shatranj', 'chaturanga']) {
+        const game = match();
+        game.state.variant = variant;
+        play(game, '2', 'accept', null, 1000);
+        assert.throws(() => play(game, '1', 'move', 'd2d4', 1100), /illegal/);
+        play(game, '1', 'move', 'Be3', 1200);
+        const view = snapshot(game, 1200);
+        assert.equal(view.history[0], 'Bc1-e3');
+        const review = importPosition(view.pgn, 'pgn');
+        assert.equal(review.root.children[0].fen, view.fen);
+        const promotion = variantPosition(variant, 'k7/7P/8/8/8/8/8/3K1R2 w - - 0 1');
+        assert.equal(promotion.isLegal({ from: 55, to: 63, promotion: 'queen' }), true);
+        assert.equal(promotion.isLegal({ from: 55, to: 63, promotion: 'rook' }), false);
+        const ferz = variantPosition(variant, 'k7/8/8/8/3Q4/8/8/4K3 w - - 0 1');
+        assert.equal(ferz.dests(27).has(36), true);
+        assert.equal(ferz.dests(27).has(45), false);
+        const edge = variantPosition(variant, 'k7/8/8/8/8/8/1B6/4K3 w - - 0 1');
+        assert.deepEqual([...edge.dests(9)], [27]);
+    }
+});
+
+test('Shatranj handles a bare king, an immediate reply that bares both kings, and stalemate', () => {
+    const bare = variantPosition('shatranj', 'k7/8/8/8/8/8/2q5/4K3 w - - 0 1');
+    assert.deepEqual(bare.variantOutcome(), { winner: 'black', reason: 'bare king' });
+    const recapture = variantPosition('shatranj', 'k7/8/8/8/8/8/5q2/4K3 w - - 0 1');
+    assert.equal(recapture.variantOutcome(), undefined);
+    recapture.play({ from: 4, to: 13 });
+    assert.deepEqual(recapture.variantOutcome(), { winner: undefined, reason: 'bare kings' });
+    const stalemate = variantPosition('chaturanga', 'k7/2K5/1Q6/8/8/8/8/8 b - - 0 1');
+    assert.equal(stalemate.isCheck(), false);
+    assert.deepEqual(stalemate.variantOutcome(), { winner: 'white', reason: 'stalemate' });
+});
+
+test('Hoppel-Poppel distinguishes quiet moves, captures, check and PGN replay', () => {
+    const game = match();
+    game.state.variant = 'hoppelpoppel';
+    game.state.startFen = '7k/8/5p2/8/3N4/8/8/B3K3 w - - 0 1';
+    play(game, '2', 'accept', null, 1000);
+    assert.throws(() => play(game, '1', 'move', 'd4e5', 1100), /illegal/);
+    play(game, '1', 'move', 'Nxf6', 1200);
+    const view = snapshot(game, 1200);
+    assert.match(view.history[0], /^Nd4xf6\+?$/);
+    assert.equal(importPosition(view.pgn, 'pgn').root.children[0].fen, view.fen);
+    const check = variantPosition('hoppelpoppel', '7k/8/5N2/8/8/8/8/4K3 b - - 0 1');
+    assert.equal(check.isCheck(), true);
+    const pinned = variantPosition('hoppelpoppel', 'k7/8/8/8/7n/8/5R2/4K3 w - - 0 1');
+    assert.equal(pinned.isLegal({ from: 13, to: 21 }), false);
+});
+
 test('Crazyhouse tracks captured pieces and replays a legal drop', () => {
     const game = match();
     game.state.variant = 'crazyhouse';
