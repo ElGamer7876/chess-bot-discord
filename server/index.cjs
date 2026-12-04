@@ -15,7 +15,7 @@ const { leaseDailyNotices, finishDailyNotice } = require('./daily-notices.cjs');
 const { reportFairPlay, scanFairPlayGame, fairPlayReview } = require('./fair-play.mjs');
 const { liveGames } = require('./tv.cjs');
 const { createOpenChallenge, openChallenge, changeOpenChallenge, listedChallenges } = require('./open-challenges.cjs');
-const { createFourPlayer, fourPlayerRoom } = require('./four-player.cjs');
+const { createFourPlayer, fourPlayerRoom, listFourPlayer, matchFourPlayer } = require('./four-player.cjs');
 
 const app = express();
 const root = join(__dirname, '..', 'public');
@@ -173,9 +173,13 @@ function safeReturn(path) {
 app.get('/api/config', (_req, res) => res.json({ clientId }));
 app.get('/api/tv', asyncRoute(async (req, res) => res.json(await liveGames(req.query.mode))));
 app.get('/api/leaderboard', asyncRoute(async (req, res) => res.json(await leaderboard(req.query.mode))));
-app.get('/api/lobby', asyncRoute(async (_req, res) => res.json({ modes: await lobbyCounts(), engine: engineAvailable() })));
+app.get('/api/lobby', asyncRoute(async (req, res) => res.json({ modes: await lobbyCounts(req.query.variant), engine: engineAvailable() })));
 app.post('/api/four-player', asyncRoute(async (req, res) => {
     res.status(201).json(await createFourPlayer(await webPlayer(req), req.body || {}));
+}));
+app.get('/api/four-player', asyncRoute(async (_req, res) => res.json(await listFourPlayer())));
+app.post('/api/four-player/quick', asyncRoute(async (req, res) => {
+    res.json(await matchFourPlayer(await webPlayer(req), req.body || {}));
 }));
 app.get('/api/four-player/:code', asyncRoute(async (req, res) => {
     res.json(await fourPlayerRoom(req.params.code, await optionalSession(req)));
@@ -215,7 +219,7 @@ app.get('/api/fair-play/review', asyncRoute(async (req, res) => {
     res.json(await fairPlayReview((await requireSession(req)).id));
 }));
 app.get('/api/me/ratings', asyncRoute(async (req, res) => {
-    res.json(await ratings((await requireSession(req)).uid));
+    res.json(await ratings((await requireSession(req)).uid, req.query.variant));
 }));
 app.get('/api/me/settings', asyncRoute(async (req, res) => {
     res.json(await accountSettings((await requireSession(req)).uid));
@@ -338,8 +342,10 @@ app.post('/api/bot/username', asyncRoute(async (req, res) => {
     res.json(await setUsername(account.uid, req.body?.username));
 }));
 app.post('/api/bot/four-player', asyncRoute(async (req, res) => {
-    const { actor, control } = req.body || {};
-    res.status(201).json(await createFourPlayer(await botPlayer(actor), { control }));
+    const { actor, quick, ...config } = req.body || {};
+    const user = await botPlayer(actor);
+    if (quick === true) return res.json(await matchFourPlayer(user, config));
+    res.status(201).json(await createFourPlayer(user, config));
 }));
 app.post('/api/bot/four-player/:code', asyncRoute(async (req, res) => {
     const { actor, ...input } = req.body || {};

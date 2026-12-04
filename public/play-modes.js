@@ -1,3 +1,5 @@
+import { variantName } from '/variants.mjs';
+
 const byId = id => document.getElementById(id);
 
 export function createPlayModes({ api, navigate, signedIn, gameState, boardLibrary, renderSquares, promotionMove }) {
@@ -29,8 +31,10 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
     }
 
     async function updateCounts() {
+        const selected = byId('queue-variant').value;
         try {
-            const { modes, engine } = await api('/api/lobby');
+            const { modes, engine } = await api('/api/lobby?variant=' + encodeURIComponent(selected));
+            if (byId('queue-variant').value !== selected) return;
             ready = engine;
             showEngineAvailability(ready ? '' : 'Stockfish is temporarily unavailable.');
             for (const tile of tiles) {
@@ -56,6 +60,7 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
             }
             const result = await api('/api/lobby', {
                 action, preset, rated: byId('queue-rated').value === 'rated', color: byId('queue-color').value, ...range,
+                variant: byId('queue-variant').value,
             });
             if (result.game) {
                 if (inLobby) {
@@ -66,8 +71,9 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
             }
             byId('leave-queue').hidden = !result.waiting;
             const filter = result.minElo === undefined ? '' : ' (' + result.minElo + '–' + result.maxElo + ' Elo)';
-            byId('queue-state').textContent = result.waiting ? 'Waiting for an opponent' + filter + '…' : 'Choose a time control to find a player.';
-            for (const tile of tiles) tile.toggleAttribute('data-waiting', tile.dataset.pace === result.waiting);
+            byId('queue-state').textContent = result.waiting ? 'Waiting for an opponent · ' + variantName(result.variant) + filter + '…' : 'Choose a time control to find a player.';
+            for (const tile of tiles) tile.toggleAttribute('data-waiting', tile.dataset.pace === result.waiting &&
+                (result.variant || 'standard') === byId('queue-variant').value);
         } catch (error) {
             byId('queue-state').textContent = error.message;
         } finally {
@@ -82,6 +88,13 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
         byId('queue-elo-range').hidden = !event.target.checked;
     });
     byId('leave-queue').addEventListener('click', () => queue('leave'));
+    byId('queue-variant').addEventListener('change', () => {
+        for (const tile of tiles) {
+            tile.removeAttribute('data-waiting');
+            tile.querySelector('.mode-count').textContent = '';
+        }
+        void updateCounts();
+    });
     setInterval(() => {
         if (!inLobby || document.hidden) return;
         updateCounts();
@@ -303,7 +316,7 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
         },
         onBoardReady() { if (!byId('puzzles').hidden) renderPuzzle(); },
         onGame(game, participant) {
-            byId('game-analysis').hidden = !signedIn() || game.status !== 'finished' || game.variant === 'giveaway';
+            byId('game-analysis').hidden = !signedIn() || game.status !== 'finished' || game.variant !== 'standard';
             const chat = participant && !game.engine && ['active', 'finished'].includes(game.status);
             byId('game-chat').hidden = !chat;
             if (chat && Date.now() - lastChatPoll > 3500) fetchChat(game.id);

@@ -1,9 +1,9 @@
-import { Chess, castlingSide, normalizeMove } from 'chessops/chess';
+import { normalizeMove } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
-import { defaultGame, extend, makePgn } from 'chessops/pgn';
+import { defaultGame, extend, makePgn, makeVariant } from 'chessops/pgn';
 import { makeSanAndPlay, parseSan } from 'chessops/san';
 import { makeSquare, opposite, parseUci } from 'chessops/util';
-import { Antichess } from 'chessops/variant';
+import { moveSquares, variantPosition } from './variant-rules.mjs';
 
 const legacyReasons = {
     tiempo: 'timeout', rendición: 'resignation', acuerdo: 'agreement',
@@ -70,16 +70,14 @@ function newGame(minutes, increment, control = timeControl({ minutes, increment 
 }
 
 function position(state) {
-    const chess = state.variant === 'giveaway' ? Antichess.default() : Chess.default();
+    const chess = variantPosition(state.variant, state.startFen);
     const repetitions = new Map();
     let lastMove = null;
     recordPosition(chess, repetitions);
     for (const san of state.history) {
         const move = parseSan(chess, san);
         if (!move) throw new Error('Could not reconstruct a saved move.');
-        const castle = castlingSide(chess, move);
-        const kingTarget = castle ? (castle === 'h' ? 'g' : 'c') + (chess.turn === 'white' ? '1' : '8') : null;
-        lastMove = [makeSquare(move.from), kingTarget || makeSquare(move.to)];
+        lastMove = moveSquares(chess, move);
         chess.play(move);
         recordPosition(chess, repetitions);
     }
@@ -215,8 +213,9 @@ function play(game, uid, operation, move, now) {
     }
     state.startedAt = now;
     if (state.drawOffer !== uid) state.drawOffer = null;
-    const giveawayWinner = state.variant === 'giveaway' && chess.variantOutcome()?.winner;
-    if (giveawayWinner) finish(state, giveawayWinner === 'white' ? '1-0' : '0-1', 'giveaway');
+    const outcome = chess.variantOutcome();
+    if (outcome) finish(state, outcome.winner === 'white' ? '1-0' : outcome.winner === 'black' ? '0-1' : '1/2-1/2',
+        state.variant === 'giveaway' ? 'giveaway' : 'variant objective');
     else if (chess.isCheckmate()) finish(state, white ? '1-0' : '0-1', 'jaque mate');
     else if (chess.isStalemate()) finish(state, '1/2-1/2', 'ahogado');
     else if (chess.isInsufficientMaterial()) finish(state, '1/2-1/2', 'material insuficiente');
@@ -229,7 +228,12 @@ function snapshot(game, now, current = position(game.state)) {
     const { chess } = current;
     const pgn = defaultGame();
     const headers = { White: game.white_name, Black: game.black_name, Result: state.result || '*' };
-    if (state.variant === 'giveaway') headers.Variant = 'Antichess';
+    const variant = state.variant === 'chess960' ? 'Chess960' : makeVariant(chess.rules);
+    if (variant) headers.Variant = variant;
+    if (state.startFen) {
+        headers.SetUp = '1';
+        headers.FEN = state.startFen;
+    }
     if (state.control) {
         const { untimed, days, minutes, increment } = state.control;
         headers.TimeControl = untimed ? '-' : days ? '1/' + days * 86400 : minutes * 60 + '+' + increment;
@@ -245,8 +249,9 @@ function snapshot(game, now, current = position(game.state)) {
         black: { uid: game.black_uid, name: game.black_name, profileVisible: game.black_profile_visible === true, elo: state.ratings?.black.before ??
             (state.engine?.uid === game.black_uid ? state.engine.elo : game.black_elo) },
         status: state.status, result: state.result, reason: legacyReasons[state.reason] || state.reason, drawOffer: state.drawOffer,
-        control: state.control || null, variant: state.variant || 'standard', rated: state.rated === true, ratings: state.ratings || null,
-        challengerUid: state.challengerUid || game.white_uid, engine: !!state.engine,
+        control: state.control || null, variant: state.variant || 'standard', startFen: state.startFen || null,
+        rated: state.rated === true, ratings: state.ratings || null,
+        challengerUid: state.challengerUid || (state.status === 'pending' ? game.white_uid : null), engine: !!state.engine,
         openingDeadline: state.openingDeadline || null,
         challengeDeadline: state.status === 'pending' ? state.challengeDeadline || null : null,
         claim: state.status === 'active' ? drawClaim(current) : null,
@@ -255,6 +260,8 @@ function snapshot(game, now, current = position(game.state)) {
         whiteMs: activeClock === 'whiteMs' ? remaining(state, chess, now) : state.whiteMs,
         blackMs: activeClock === 'blackMs' ? remaining(state, chess, now) : state.blackMs,
         pgn: makePgn(pgn),
+        ...(chess.pockets && { pockets: chess.pockets, dropSquares: [...chess.dropDests()].map(makeSquare) }),
+        ...(chess.remainingChecks && { remainingChecks: chess.remainingChecks }),
     };
 }
 

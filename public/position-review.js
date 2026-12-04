@@ -1,3 +1,5 @@
+import { variants } from '/variants.mjs';
+
 const byId = id => document.getElementById(id);
 
 export function createPositionReview({ boardLibrary, renderSquares, promotionMove, api, signedIn }) {
@@ -15,7 +17,8 @@ export function createPositionReview({ boardLibrary, renderSquares, promotionMov
     }
 
     function boardConfig(current) {
-        return boardLibrary().boardSettings(current.fen, !promotion, current.rules === 'antichess' ? 'giveaway' : 'standard');
+        const variant = Object.keys(variants).find(key => variants[key].rules === current.rules);
+        return boardLibrary().boardSettings(current.fen, !promotion, variant);
     }
 
     function renderFallback(current, config) {
@@ -62,7 +65,7 @@ export function createPositionReview({ boardLibrary, renderSquares, promotionMov
         const library = boardLibrary();
         if (!current || !library) return;
         version++;
-        byId('import-analysis').hidden = current.rules !== 'chess';
+        byId('import-analysis').hidden = current.rules !== 'chess' || imported.engineCompatible === false;
         byId('import-analysis-result').textContent = '';
         byId('import-analyze').disabled = false;
         byId('import-move-feedback').textContent = '';

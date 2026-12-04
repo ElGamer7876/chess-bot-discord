@@ -1,3 +1,5 @@
+import { variants, variantName } from '/variants.mjs';
+
 const byId = id => document.getElementById(id);
 const files = 'abcdefgh';
 const symbols = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
@@ -57,6 +59,7 @@ let premove;
 let noticeBusy = false;
 let challengeConfigured = false;
 let playAction;
+let profileRatings;
 const playActions = { open: 'new-open-game', friend: 'new-friend-game', engine: 'new-engine-game' };
 
 async function api(path, body) {
@@ -73,7 +76,7 @@ async function api(path, body) {
 }
 
 function entries(fen) {
-    return fen.split(' ')[0].split('/').flatMap((rank, row) => {
+    return fen.split(/[ \[]/, 1)[0].replaceAll('~', '').split('/').flatMap((rank, row) => {
         const cells = [...rank].flatMap(piece => /[1-8]/.test(piece) ? Array(Number(piece)).fill('') : [piece]);
         return cells.map((piece, column) => ({ piece, row, column, square: files[column] + (8 - row) }));
     });
@@ -230,7 +233,7 @@ async function loadChessground() {
     const root = document.documentElement;
     root.dataset.boardFallback = '';
     try {
-        boardLibrary = await import('/generated/board.js?v=4');
+        boardLibrary = await import('/generated/board.js?v=5');
         delete root.dataset.boardFallback;
         boardLibrary.Chessground(byId('preview-lichess'), { fen: startFen, viewOnly: true, drawable: { enabled: false } });
         if (game) showGame(game);
@@ -301,7 +304,7 @@ function showGame(data) {
     if (boardKey !== nextKey) {
         selection = null;
         try {
-            const position = reviewPly === null ? data : boardLibrary.reviewPosition(data.history, reviewPly, data.variant);
+            const position = reviewPly === null ? data : boardLibrary.reviewPosition(data.history, reviewPly, data.variant, data.startFen);
             board(byId('board'), position.fen, true, { flipped: boardFlipped });
             renderLichessBoard(position);
         } catch {
@@ -339,11 +342,12 @@ function showGame(data) {
     byId('game-panel').dataset.orientation = boardOrientation();
     const control = byId('game-control');
     control.hidden = !data.control;
-    if (data.control) control.textContent = (data.variant === 'giveaway' ? 'Giveaway · ' : '') +
+    if (data.control) control.textContent = (data.variant && data.variant !== 'standard' ? variantName(data.variant) + ' · ' : '') +
         controlLabel(data.control) + ' · ' + (data.rated ? 'Rated' : 'Casual');
     const kingPromotion = byId('promotion').querySelector('[value=k]');
     kingPromotion.hidden = kingPromotion.disabled = data.variant !== 'giveaway';
     if (kingPromotion.disabled && byId('promotion').value === 'k') byId('promotion').value = 'q';
+    showVariantControls(data);
     for (const side of ['white', 'black']) {
         showPlayerName(byId(side).querySelector('.player-name'), data[side]);
         const rating = data.ratings?.[side];
@@ -390,6 +394,40 @@ function showGame(data) {
     updateClocks();
     playModes?.onGame(data, participant);
     firePremove();
+}
+
+function setDropOptions(select, options) {
+    const value = select.value;
+    if (JSON.stringify([...select.options].map(item => [item.value, item.text])) === JSON.stringify(options)) return;
+    select.replaceChildren(...options.map(([key, label]) => new Option(label, key)));
+    if (options.some(([key]) => key === value)) select.value = value;
+}
+
+function updateDropSquares() {
+    const role = byId('game-drop-role').value;
+    const squares = (game?.dropSquares || []).filter(square => role !== 'P' || !/[18]$/.test(square));
+    setDropOptions(byId('game-drop-square'), squares.map(square => [square, square]));
+    byId('game-drop').querySelector('button').disabled = !squares.length || sending;
+}
+
+function showVariantControls(data) {
+    const form = byId('game-drop');
+    const side = data.turn === 'w' ? 'white' : 'black';
+    const pocket = data.pockets?.[side];
+    const ready = !!pocket && canMove() && data.dropSquares.length > 0;
+    form.hidden = !ready;
+    if (ready) {
+        const roles = Object.entries(pieces).filter(([key, role]) => key !== 'k' && pocket[role] &&
+            (key !== 'p' || data.dropSquares.some(square => !/[18]$/.test(square))));
+        setDropOptions(byId('game-drop-role'), roles.map(([key, role]) => [key.toUpperCase(), titleCase(role) + ' (' + pocket[role] + ')']));
+        form.hidden = !roles.length;
+        updateDropSquares();
+    }
+    const details = byId('game-variant-state');
+    details.hidden = !data.remainingChecks;
+    if (data.remainingChecks) {
+        details.textContent = 'Checks remaining · White ' + data.remainingChecks.white + ' · Black ' + data.remainingChecks.black;
+    }
 }
 
 function showPlayerName(container, player) {
@@ -593,7 +631,7 @@ function choosePace(value) {
     const daily = value === 'custom-daily';
     byId('custom-daily-clock').hidden = byId('challenge-days').disabled = !daily;
     const rated = byId('challenge-rated');
-    rated.disabled = value === 'untimed' || byId('challenge-variant').value === 'giveaway';
+    rated.disabled = value === 'untimed';
     if (rated.disabled) rated.value = 'casual';
     byId('challenge-color-field').hidden = rated.value === 'rated';
 }
@@ -623,7 +661,9 @@ function prepareChallenge(uid) {
 function allowChallenges() {
     byId('sign-in-panel').hidden = true;
     byId('challenge-variant').addEventListener('change', event => {
-        byId('giveaway-rules').hidden = event.target.value !== 'giveaway';
+        const rules = byId('variant-rules');
+        rules.textContent = variants[event.target.value].description;
+        rules.hidden = !rules.textContent;
         choosePace(byId('challenge-pace').value);
     });
     byId('challenge-pace').addEventListener('change', event => {
@@ -649,7 +689,7 @@ function allowChallenges() {
         };
         const open = playAction === 'open';
         const target = open ? '/api/open-challenges' : '/api/games';
-        if (open) request.listed = byId('challenge-listed').checked;
+        if (open) request.listed = byId('challenge-visibility').value === 'public';
         else request.opponent = byId('rival-uid').value;
         if (pace === 'custom') Object.assign(request, {
             minutes: byId('challenge-minutes').valueAsNumber, increment: byId('challenge-increment').valueAsNumber,
@@ -677,7 +717,7 @@ function allowChallenges() {
 function showInvitation(challenge) {
     const open = challenge.status === 'open';
     byId('open-invitation-details').textContent = challenge.creator + ' · ' +
-        (challenge.variant === 'giveaway' ? 'Giveaway · ' : '') + controlLabel(challenge.control) +
+        (challenge.variant !== 'standard' ? variantName(challenge.variant) + ' · ' : '') + controlLabel(challenge.control) +
         ' · ' + (challenge.rated ? 'Rated' : 'Casual');
     byId('open-invitation-status').textContent = open ?
         'Expires ' + new Date(challenge.expiresAt).toLocaleString() + '.' :
@@ -815,11 +855,21 @@ function showRatings(container, ratings) {
 }
 
 async function updateRatings() {
+    const variant = byId('queue-variant').value;
     try {
-        showRatings(byId('ratings'), await api('/api/me/ratings'));
+        const scores = await api('/api/me/ratings?variant=' + encodeURIComponent(variant));
+        if (variant === byId('queue-variant').value) showRatings(byId('ratings'), scores);
     } catch (error) {
         byId('ratings-error').textContent = error.message;
     }
+}
+
+function showProfileRatings() {
+    if (!profileRatings) return;
+    const variant = byId('profile-rating-variant').value;
+    const ratings = variant === 'standard' ? profileRatings.ratings : profileRatings.ratings.map(({ category }) =>
+        profileRatings.variantRatings?.find(item => item.variant === variant && item.category === category) || { category, elo: 1500, played: 0 });
+    showRatings(byId('profile-ratings'), ratings);
 }
 
 function applyAccount(data) {
@@ -975,6 +1025,7 @@ async function displayProfile(uid) {
     byId('profile-name').textContent = 'Player profile';
     byId('profile-uid').textContent = '';
     byId('profile-ratings').replaceChildren();
+    profileRatings = undefined;
     note.hidden = false;
     note.textContent = 'Loading profile…';
     record.hidden = bio.hidden = edit.hidden = games.hidden = challenge.hidden = true;
@@ -1002,7 +1053,8 @@ async function displayProfile(uid) {
         }));
         record.hidden = games.hidden = false;
         note.hidden = true;
-        showRatings(byId('profile-ratings'), data.ratings);
+        profileRatings = data;
+        showProfileRatings();
         showSharedGames(data.headToHead);
         showProfileFriendship(uid, data.friendship);
         displayRecent(byId('profile-games'), data.games, 'No games to show.');
@@ -1105,7 +1157,7 @@ async function updateLobbyChallenges() {
                     player.append(rating);
                 }
                 row.insertCell().textContent = controlLabel(challenge.control);
-                row.insertCell().textContent = [challenge.variant === 'giveaway' ? 'Giveaway' : '', challenge.rated ? 'Rated' : 'Casual'].filter(Boolean).join(' · ');
+                row.insertCell().textContent = [challenge.variant !== 'standard' ? variantName(challenge.variant) : '', challenge.rated ? 'Rated' : 'Casual'].filter(Boolean).join(' · ');
                 const link = document.createElement('a');
                 link.href = internalPath('/challenge/' + challenge.code);
                 link.textContent = 'Join';
@@ -1133,6 +1185,7 @@ function lobbyViews() {
             button.setAttribute('aria-pressed', String(active));
             byId(button.dataset.lobbyView).hidden = !active;
         }
+        byId('queue-variant-field').hidden = !['open-challenge', 'daily-games'].includes(selected);
         if (selected === 'lobby-games') void updateLobbyChallenges();
     };
     for (const button of buttons) button.addEventListener('click', () => show(button.dataset.lobbyView));
@@ -1166,6 +1219,7 @@ function resetGameView() {
     byId('game-title').textContent = 'Game #' + gameId;
     byId('game-loading').textContent = 'Loading the position…';
     byId('game-loading').hidden = false;
+    byId('game-drop').hidden = byId('game-variant-state').hidden = true;
     byId('game-board-view').hidden = byId('game-panel').hidden = true;
     byId('game-control').hidden = byId('move-form').hidden = byId('promotion-control').hidden = byId('download').hidden = true;
     byId('game-state').textContent = byId('game-error').textContent = '';
@@ -1269,6 +1323,18 @@ async function initialize() {
     document.documentElement.dataset.boardFallback = '';
     board(byId('preview-board'), startFen, false);
     lobbyViews();
+    for (const id of ['challenge-variant', 'queue-variant', 'profile-rating-variant']) {
+        byId(id).replaceChildren(...Object.entries(variants).map(([value, variant]) => new Option(variant.name, value)));
+    }
+    byId('profile-rating-variant').addEventListener('change', showProfileRatings);
+    byId('queue-variant').addEventListener('change', () => { if (profile) void updateRatings(); });
+    byId('game-drop-role').addEventListener('change', updateDropSquares);
+    byId('game-drop').addEventListener('submit', event => {
+        event.preventDefault();
+        if (canMove() && byId('game-drop-square').value) {
+            void act('move', byId('game-drop-role').value + '@' + byId('game-drop-square').value);
+        }
+    });
     for (const [action, id] of Object.entries(playActions)) {
         byId(id).addEventListener('click', () => {
             if (profile?.username) selectPlayAction(playAction === action ? undefined : action);
@@ -1351,12 +1417,12 @@ async function initialize() {
         act('move', byId('move').value);
     });
     void loadChessground();
-    import('/four-player.js?v=1').then(({ createFourPlayer }) => {
+    import('/four-player.js?v=2').then(({ createFourPlayer }) => {
         fourPlayer = createFourPlayer({ api, navigate, signedIn: () => !!profile, embedded });
         const current = fourPlayerPath.exec(location.pathname);
         fourPlayer.onRoute(!!current, current?.[1]);
     }).catch(() => { byId('four-player-error').textContent = 'The four-player board could not load. Reload and try again.'; });
-    import('/position-review.js?v=3').then(({ createPositionReview }) => {
+    import('/position-review.js?v=4').then(({ createPositionReview }) => {
         positionReview = createPositionReview({ boardLibrary: () => boardLibrary, renderSquares: board, promotionMove, api, signedIn: () => !!profile });
         positionReview.open();
     }).catch(() => { byId('import-feedback').textContent = 'Review could not load. Reload and try again.'; });
@@ -1364,7 +1430,7 @@ async function initialize() {
         tv = createTv({ api, clock, boardLibrary: () => boardLibrary, renderSquares: board, internalPath, controlLabel, showPlayerName });
         tv.setActive(tvPath.test(location.pathname));
     }).catch(() => { byId('tv-status').textContent = 'Chess TV could not load. Reload and try again.'; });
-    import('/play-modes.js?v=5').then(({ createPlayModes }) => {
+    import('/play-modes.js?v=6').then(({ createPlayModes }) => {
         playModes = createPlayModes({
             api, navigate, signedIn: () => !!profile, gameState: () => ({ game, reviewPly }),
             boardLibrary: () => boardLibrary, renderSquares: board, promotionMove,

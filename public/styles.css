@@ -99,6 +99,10 @@ p,label,footer{color:var(--muted)}
 .lobby-tabs{display:flex}
 .lobby-tabs button{flex:1;min-width:0;background:none;border-radius:0;border-bottom:2px solid transparent;color:var(--muted);font-weight:400;padding:.4em .25em}
 .lobby-tabs button[aria-pressed=true]{color:var(--tab-accent);border-color:currentColor}
+.queue-variant{margin:.6rem 0 0;display:flex;align-items:center;gap:.6rem}
+.queue-variant select,#challenge-visibility,.profile-ratings select{width:100%}
+#game-drop{display:flex;flex-wrap:wrap;align-items:end;gap:.55rem;margin:.65rem 0}
+#game-drop label{margin:0}
 .lpools{
     display:grid;
     grid-template-columns:repeat(3,minmax(0,1fr));

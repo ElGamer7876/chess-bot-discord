@@ -30,6 +30,15 @@ CREATE TABLE IF NOT EXISTS player_ratings (
 
 CREATE INDEX IF NOT EXISTS player_ratings_leaderboard_idx ON player_ratings (category, elo DESC, uid) WHERE played > 0;
 
+CREATE TABLE IF NOT EXISTS variant_ratings (
+    uid bigint NOT NULL REFERENCES players(uid),
+    category text NOT NULL CHECK (category IN ('bullet', 'blitz', 'rapid', 'classical', 'daily')),
+    variant text NOT NULL,
+    elo integer NOT NULL DEFAULT 1500,
+    played integer NOT NULL DEFAULT 0,
+    PRIMARY KEY (uid, category, variant)
+);
+
 CREATE TABLE IF NOT EXISTS friendships (
     first_uid bigint NOT NULL REFERENCES players(uid),
     second_uid bigint NOT NULL REFERENCES players(uid),
@@ -68,6 +77,8 @@ CREATE TABLE IF NOT EXISTS lobby_queue (
 CREATE INDEX IF NOT EXISTS lobby_queue_preset_idx ON lobby_queue (preset, rated, touched_at);
 ALTER TABLE lobby_queue ADD COLUMN IF NOT EXISTS min_elo integer;
 ALTER TABLE lobby_queue ADD COLUMN IF NOT EXISTS max_elo integer;
+ALTER TABLE lobby_queue ADD COLUMN IF NOT EXISTS variant text NOT NULL DEFAULT 'standard';
+CREATE INDEX IF NOT EXISTS lobby_queue_variant_preset_idx ON lobby_queue (variant, preset, rated, touched_at);
 
 CREATE TABLE IF NOT EXISTS game_messages (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -153,6 +164,7 @@ CREATE TABLE IF NOT EXISTS open_challenges (
 );
 ALTER TABLE open_challenges ADD COLUMN IF NOT EXISTS variant text NOT NULL DEFAULT 'standard';
 ALTER TABLE open_challenges ADD COLUMN IF NOT EXISTS listed boolean NOT NULL DEFAULT false;
+ALTER TABLE open_challenges ADD COLUMN IF NOT EXISTS private_game boolean NOT NULL DEFAULT false;
 
 CREATE TABLE IF NOT EXISTS service_heartbeats (
     service text PRIMARY KEY,
@@ -163,4 +175,12 @@ CREATE TABLE IF NOT EXISTS service_heartbeats (
 CREATE TABLE IF NOT EXISTS four_player_rooms (
     code text PRIMARY KEY,
     state jsonb NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS four_player_ratings (
+    uid bigint NOT NULL REFERENCES players(uid),
+    control text NOT NULL,
+    elo integer NOT NULL DEFAULT 1500,
+    played integer NOT NULL DEFAULT 0,
+    PRIMARY KEY (uid, control)
 );

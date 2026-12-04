@@ -1,0 +1,13 @@
+export const variants = {
+    standard: { name: 'Standard', rules: 'chess', description: '' },
+    chess960: { name: 'Chess960', rules: 'chess', description: 'The back rank is randomized. Bishops start on opposite colors and the king starts between the rooks.' },
+    crazyhouse: { name: 'Crazyhouse', rules: 'crazyhouse', description: 'Captured pieces go into your pocket and can be placed on the board as a move.' },
+    kingofthehill: { name: 'King of the Hill', rules: 'kingofthehill', description: 'Move your king onto d4, e4, d5 or e5 to win.' },
+    '3check': { name: 'Three-Check', rules: '3check', description: 'Deliver three checks to win. Checkmate also wins.' },
+    giveaway: { name: 'Giveaway (Antichess)', rules: 'antichess', description: 'Captures are mandatory. Win by losing all your pieces or having no legal moves.' },
+    atomic: { name: 'Atomic', rules: 'atomic', description: 'Captures explode. Win by exploding the opposing king or checkmating it.' },
+    horde: { name: 'Horde', rules: 'horde', description: 'White has a horde of pawns. Black must capture all white pieces, while White tries to checkmate.' },
+    racingkings: { name: 'Racing Kings', rules: 'racingkings', description: 'Race your king to the eighth rank. Giving check is illegal.' },
+};
+
+export const variantName = variant => variants[variant]?.name || variants.standard.name;

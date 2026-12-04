@@ -3,6 +3,8 @@ const { test } = require('node:test');
 const { newGame, timeControl, play, position, expire, snapshot } = require('../server/game.mjs');
 const { importPosition, playReviewMove, newReview, exportReview, MAX_POSITION_FILE } = require('../activity/import-position.mjs');
 const { ratingChange } = require('../server/elo.cjs');
+const { chess960Fen, variantPosition } = require('../server/variant-rules.mjs');
+const { variants } = require('../public/variants.mjs');
 
 test('Elo is more responsive during the first rated games in each category', () => {
     assert.equal(ratingChange(1500, 1500, 1, 0), 40);
@@ -30,6 +32,58 @@ test('Giveaway requires capture and round-trips through its PGN variant', () => 
     assert.match(view.pgn, /Variant "Antichess"/);
     const { root } = importPosition(view.pgn, 'pgn');
     assert.equal(root.children[0].children[0].children[0].fen, view.fen);
+});
+
+test('all 960 starts are unique, legal and put the king between its rooks', () => {
+    const positions = new Set();
+    for (let index = 0; index < 960; index++) {
+        const fen = chess960Fen(index);
+        const rank = fen.split('/')[0];
+        const bishops = [...rank].flatMap((piece, file) => piece === 'b' ? [file] : []);
+        assert.notEqual(bishops[0] % 2, bishops[1] % 2);
+        assert(rank.indexOf('r') < rank.indexOf('k') && rank.lastIndexOf('r') > rank.indexOf('k'));
+        variantPosition('chess960', fen);
+        positions.add(fen);
+    }
+    assert.equal(positions.size, 960);
+    assert.match(chess960Fen(518), /^rnbqkbnr\//);
+});
+
+test('each selectable ruleset can start, make a legal move, and replay its PGN', async () => {
+    const { makeUci } = await import('chessops/util');
+    for (const variant of Object.keys(variants)) {
+        const game = match();
+        game.state.variant = variant;
+        if (variant === 'chess960') game.state.startFen = chess960Fen(314);
+        play(game, '2', 'accept', null, 1000);
+        const { chess } = position(game.state);
+        const [from, dests] = [...chess.allDests()].find(([, squares]) => squares.nonEmpty());
+        play(game, '1', 'move', makeUci({ from, to: dests.first() }), 1100);
+        const data = snapshot(game, 1100);
+        assert.equal(importPosition(data.pgn, 'pgn').root.children[0].fen, data.fen, variant);
+    }
+});
+
+test('Crazyhouse tracks captured pieces and replays a legal drop', () => {
+    const game = match();
+    game.state.variant = 'crazyhouse';
+    play(game, '2', 'accept', null, 1000);
+    const moves = ['e4', 'd5', 'exd5', 'Nf6', 'P@e4'];
+    for (const [index, move] of moves.entries()) play(game, index % 2 ? '2' : '1', 'move', move, 1100 + index);
+    const data = snapshot(game, 1200);
+    assert.equal(data.pockets.white.pawn, 0);
+    assert.equal(data.lastMove[0], 'e4');
+    assert.match(data.pgn, /@e4/);
+});
+
+test('King of the Hill finishes immediately when a king reaches the center', () => {
+    const game = match();
+    game.state.variant = 'kingofthehill';
+    game.state.startFen = '4k3/8/8/8/8/4K3/8/8 w - - 0 1';
+    play(game, '2', 'accept', null, 1000);
+    play(game, '1', 'move', 'e3e4', 1100);
+    assert.equal(game.state.result, '1-0');
+    assert.equal(game.state.reason, 'variant objective');
 });
 
 test('local PGN review reconstructs the main line and alternate moves independently', () => {

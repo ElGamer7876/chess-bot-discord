@@ -1,10 +1,12 @@
-const { randomBytes } = require('node:crypto');
+const { randomBytes, randomInt } = require('node:crypto');
 const { db, transaction } = require('./store.cjs');
 const { GameError } = require('./game.mjs');
+const { ratingChange } = require('./elo.cjs');
 const { colors, squareName, parseSquare, newPosition, inCheck, legalMoves, applyMove, repetitionKey } = require('./four-player-rules.cjs');
 
 const openingMs = 30_000;
 const roomLifetime = 24 * 60 * 60 * 1000;
+const quickLifetime = 10 * 60 * 1000;
 const controls = { '3+2': [3, 2], '5+2': [5, 2], '10+5': [10, 5] };
 
 function finish(state, winner, reason) {
@@ -14,7 +16,7 @@ function finish(state, winner, reason) {
 }
 
 function expire(state, now) {
-    if (state.status === 'waiting' && now - state.createdAt >= roomLifetime) {
+    if (state.status === 'waiting' && now - state.createdAt >= (state.quick ? quickLifetime : roomLifetime)) {
         state.status = 'cancelled';
         state.reason = 'invitation expired';
         return true;
@@ -28,6 +30,40 @@ function expire(state, now) {
         finish(state, 1 - turn % 2, 'timeout');
     } else return false;
     return true;
+}
+
+function startRoom(state, now) {
+    if (!state.seats.every(Boolean)) return;
+    if (state.rated) {
+        for (let last = state.seats.length - 1; last > 0; last--) {
+            const pick = randomInt(last + 1);
+            [state.seats[last], state.seats[pick]] = [state.seats[pick], state.seats[last]];
+        }
+    }
+    state.position = newPosition();
+    state.repetitions[repetitionKey(state.position)] = 1;
+    state.status = 'active';
+    state.startedTurnAt = now;
+}
+
+async function recordRoomRatings(client, state) {
+    if (!state.rated || state.status !== 'finished' || state.ratings) return;
+    const args = [state.seats, state.control];
+    await client.query(`INSERT INTO four_player_ratings (uid, control)
+        SELECT uid, $2 FROM unnest($1::bigint[]) AS uid ORDER BY uid ON CONFLICT DO NOTHING`, args);
+    const { rows } = await client.query(`SELECT uid, elo, played FROM four_player_ratings
+        WHERE uid = ANY($1::bigint[]) AND control = $2 ORDER BY uid FOR UPDATE`, args);
+    const scores = state.seats.map(uid => rows.find(row => row.uid === uid));
+    const teamElo = [(scores[0].elo + scores[2].elo) / 2, (scores[1].elo + scores[3].elo) / 2];
+    state.ratings = scores.map(({ elo, played }, index) => {
+        const side = index % 2;
+        const result = state.winner == null ? 0.5 : Number(side === state.winner);
+        return { before: elo, after: elo + ratingChange(elo, teamElo[1 - side], result, played) };
+    });
+    for (const [index, uid] of state.seats.entries()) {
+        await client.query('UPDATE four_player_ratings SET elo = $3, played = played + 1 WHERE uid = $1 AND control = $2',
+            [uid, state.control, state.ratings[index].after]);
+    }
 }
 
 function makeMove(state, input, now) {
@@ -76,7 +112,9 @@ function view(code, state, viewer, now, names) {
     return { code, status, seat, turn, checked, moves, clocks, control: state.control, winner: state.winner,
         seats: state.seats.map(uid => uid ? { uid, name: names.get(uid) ?? 'Deleted player' } : null),
         board: position?.board, lastMove: history.at(-1), history: history.slice(-100), ply: history.length,
-        host: seat === 0, reason: state.reason, serverTime: now,
+        host: 'owner' in state ? !!viewer && state.owner === viewer : seat === 0,
+        rated: state.rated === true, public: state.visibility === 'public', quick: state.quick === true,
+        ratings: state.ratings || null, reason: state.reason, serverTime: now,
         openingDeadline: opening ? state.startedTurnAt + openingMs : null,
         chat: seat >= 0 ? state.chat.filter(message => message.color % 2 === seat % 2) : [],
     };
@@ -88,14 +126,57 @@ async function roomNames(client, seats) {
 }
 
 async function createFourPlayer(actor, input) {
-    if (!Object.hasOwn(controls, input.control)) throw new GameError('Select a time control.');
-    const [minutes, increment] = controls[input.control];
-    const now = Date.now();
+    const state = roomState(actor, input);
     const code = randomBytes(16).toString('hex');
-    const state = { control: input.control, status: 'waiting', createdAt: now, seats: [actor.uid, null, null, null],
-        increment, clocks: Array(4).fill(minutes * 60_000), history: [], chat: [], repetitions: {} };
     await db.query('INSERT INTO four_player_rooms (code, state) VALUES ($1, $2)', [code, state]);
-    return view(code, state, actor.uid, now, new Map([[actor.uid, actor.name]]));
+    return view(code, state, actor.uid, state.createdAt, new Map([[actor.uid, actor.name]]));
+}
+
+function roomState(actor, input, quick = false) {
+    if (!Object.hasOwn(controls, input.control)) throw new GameError('Select a time control.');
+    if (input.rated !== undefined && typeof input.rated !== 'boolean') throw new GameError('Choose rated or casual.');
+    if (input.visibility !== undefined && !['public','private'].includes(input.visibility)) throw new GameError('Choose public or private.');
+    const [minutes, increment] = controls[input.control];
+    return { control: input.control, status: 'waiting', createdAt: Date.now(), seats: [actor.uid, null, null, null],
+        owner: quick ? null : actor.uid, visibility: quick ? 'public' : input.visibility, rated: input.rated === true, quick,
+        increment, clocks: Array(4).fill(minutes * 60_000), history: [], chat: [], repetitions: {} };
+}
+
+async function listFourPlayer() {
+    const { rows } = await db.query(`SELECT code, state FROM four_player_rooms WHERE state->>'status' = 'waiting'
+        AND state->>'visibility' = 'public' AND NOT (state->>'quick' = 'true')
+        AND (state->>'createdAt')::bigint > $1 ORDER BY (state->>'createdAt')::bigint DESC LIMIT 30`,
+        [Date.now() - roomLifetime]);
+    return rows.map(({ code, state }) => ({ code, control: state.control, rated: state.rated === true, occupied: state.seats.filter(Boolean).length }));
+}
+
+async function matchFourPlayer(actor, input) {
+    const candidate = roomState(actor, input, true);
+    return transaction(async client => {
+        await client.query('SELECT pg_advisory_xact_lock(2, 1)');
+        const now = Date.now();
+        const { rows } = await client.query(`SELECT code, state FROM four_player_rooms
+            WHERE state->>'quick' = 'true' AND state->>'control' = $1 AND (state->>'rated')::boolean = $2
+              AND ((state->>'status' = 'waiting' AND (state->>'createdAt')::bigint > $3) OR
+                (state->>'status' = 'active' AND (state->'seats') ? $4))
+            ORDER BY (state->'seats') ? $4 DESC, (state->>'createdAt')::bigint ASC LIMIT 1 FOR UPDATE`,
+            [candidate.control, candidate.rated, now - quickLifetime, actor.uid]);
+        const existing = rows[0];
+        const code = existing?.code || randomBytes(16).toString('hex');
+        const state = existing?.state || candidate;
+        if (existing) {
+            if (expire(state, now)) {
+                await recordRoomRatings(client, state);
+                await client.query('UPDATE four_player_rooms SET state = $2 WHERE code = $1', [code, state]);
+            }
+            else if (!state.seats.includes(actor.uid)) {
+                state.seats[state.seats.indexOf(null)] = actor.uid;
+                startRoom(state, now);
+                await client.query('UPDATE four_player_rooms SET state = $2 WHERE code = $1', [code, state]);
+            }
+        } else await client.query('INSERT INTO four_player_rooms (code, state) VALUES ($1, $2)', [code, state]);
+        return view(code, state, actor.uid, now, await roomNames(client, state.seats));
+    });
 }
 
 async function fourPlayerRoom(code, viewer, input) {
@@ -108,23 +189,20 @@ async function fourPlayerRoom(code, viewer, input) {
         const expired = expire(state, now);
         const uid = viewer?.uid;
         const seat = state.seats.indexOf(uid);
+        if (seat < 0 && state.visibility === 'private' && state.status !== 'waiting') throw new GameError('Only the players can view this private game.', 403);
         if (input && !uid) throw new GameError('Sign in to play.', 401);
         if (input && !expired) {
             if (input.operation === 'join') {
+                if (state.quick && seat < 0) throw new GameError('Join a quick pairing from the four-player lobby.', 403);
                 if (seat < 0) {
                     if (state.status !== 'waiting') throw new GameError('This room is closed.', 409);
                     state.seats[state.seats.indexOf(null)] = uid;
-                    if (state.seats.every(Boolean)) {
-                        state.position = newPosition();
-                        state.repetitions[repetitionKey(state.position)] = 1;
-                        state.status = 'active';
-                        state.startedTurnAt = now;
-                    }
+                    startRoom(state, now);
                 }
             } else {
                 if (seat < 0) throw new GameError('Join the room first.', 403);
                 if (input.operation === 'leave' && state.status === 'waiting') {
-                    if (seat === 0) {
+                    if ('owner' in state ? state.owner === uid : seat === 0) {
                         state.status = 'cancelled';
                         state.reason = 'host closed room';
                     } else state.seats[seat] = null;
@@ -146,9 +224,12 @@ async function fourPlayerRoom(code, viewer, input) {
                 }
             }
         }
-        if (input || expired) await client.query('UPDATE four_player_rooms SET state = $2 WHERE code = $1', [code, state]);
+        if (input || expired) {
+            await recordRoomRatings(client, state);
+            await client.query('UPDATE four_player_rooms SET state = $2 WHERE code = $1', [code, state]);
+        }
         return view(code, state, uid, now, await roomNames(client, state.seats));
     });
 }
 
-module.exports = { createFourPlayer, fourPlayerRoom };
+module.exports = { createFourPlayer, fourPlayerRoom, listFourPlayer, matchFourPlayer };

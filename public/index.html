@@ -7,9 +7,9 @@
     <title>Chess on Discord</title>
     <link rel="icon" type="image/png" href="/assets/chess-icon.png">
     <script src="/theme.js?v=3"></script>
-    <link rel="stylesheet" href="/styles.css?v=14">
+    <link rel="stylesheet" href="/styles.css?v=15">
     <link rel="stylesheet" href="/generated/board.css">
-    <script type="module" src="/app.js?v=25"></script>
+    <script type="module" src="/app.js?v=26"></script>
 </head>
 <body>
     <header class="top" id="top">
@@ -61,6 +61,7 @@
                         <button type="button" data-lobby-view="my-games" aria-pressed="false">My games</button>
                         <button type="button" data-lobby-view="daily-games" aria-pressed="false">Daily</button>
                     </div>
+                    <label class="queue-variant" id="queue-variant-field">Variant <select id="queue-variant"><option value="standard">Standard</option></select></label>
                     <div id="open-challenge" class="lpools" aria-label="Challenge time control">
                         <button class="lpool" type="button" data-pace="bullet" aria-pressed="false"><span class="clock">1+0</span>Bullet</button>
                         <button class="lpool" type="button" data-pace="2+1" aria-pressed="false"><span class="clock">2+1</span>Bullet</button>
@@ -133,7 +134,11 @@
                     <form id="challenge">
                         <div id="challenge-link-help" hidden>
                             <p>Share the link to let another player join.</p>
-                            <label><input id="challenge-listed" type="checkbox"> List this game in the public lobby</label>
+                            <label for="challenge-visibility">Room visibility</label>
+                            <select id="challenge-visibility">
+                                <option value="private">Private · invite link</option>
+                                <option value="public">Public · listed in the lobby</option>
+                            </select>
                         </div>
                         <div id="challenge-rival">
                             <label for="rival-uid">Opponent’s @username or UID</label>
@@ -141,7 +146,7 @@
                         </div>
                         <label for="challenge-variant">Variant</label>
                         <select id="challenge-variant"><option value="standard">Standard</option><option value="giveaway">Giveaway</option></select>
-                        <p id="giveaway-rules" hidden>Captures are mandatory. You win by losing all your pieces or having no legal moves.</p>
+                        <p id="variant-rules" hidden></p>
                         <label for="challenge-pace">Time control</label>
                         <select id="challenge-pace">
                             <option value="bullet">Bullet · 1+0</option>
@@ -303,6 +308,12 @@
                     <label id="promotion-control" hidden>Promotion
                         <select id="promotion"><option value="q">Queen</option><option value="r">Rook</option><option value="b">Bishop</option><option value="n">Knight</option><option value="k" hidden disabled>King</option></select>
                     </label>
+                    <form id="game-drop" hidden>
+                        <label>Drop a piece <select id="game-drop-role"></select></label>
+                        <label>Square <select id="game-drop-square"></select></label>
+                        <button type="submit">Drop piece</button>
+                    </form>
+                    <p id="game-variant-state" role="status" hidden></p>
                     <div class="actions">
                         <button data-action="accept" hidden>Accept</button>
                         <button data-action="decline" hidden>Decline</button>
@@ -406,8 +417,17 @@
                 <form id="four-player-create" hidden>
                     <label for="four-player-control">Time control</label>
                     <select id="four-player-control"><option>3+2</option><option selected>5+2</option><option>10+5</option></select>
-                    <button type="submit">Create team game</button>
+                    <label for="four-player-mode">Game type</label>
+                    <select id="four-player-mode"><option value="casual">Casual</option><option value="rated">Rated</option></select>
+                    <label for="four-player-visibility">Invited room visibility</label>
+                    <select id="four-player-visibility"><option value="private">Private</option><option value="public">Public</option></select>
+                    <button type="submit" value="quick">Play</button>
+                    <button type="submit" value="create">Create team game</button>
                 </form>
+                <div id="four-player-public" hidden>
+                    <h2>Public rooms</h2>
+                    <ul class="plain" id="four-player-public-list"></ul>
+                </div>
                 <div id="four-player-invite" hidden>
                     <label for="four-player-link">Room link</label>
                     <input id="four-player-link" readonly>
@@ -555,6 +575,7 @@
         <section class="account-layout" id="player-profile" hidden>
             <aside class="panel profile-ratings" aria-labelledby="profile-ratings-title">
                 <h2 id="profile-ratings-title">Ratings</h2>
+                <label>Variant <select id="profile-rating-variant"></select></label>
                 <dl class="rating-list" id="profile-ratings"></dl>
             </aside>
             <div class="profile-main">

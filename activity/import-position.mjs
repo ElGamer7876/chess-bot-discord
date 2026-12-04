@@ -1,29 +1,29 @@
-import { Chess, castlingSide, normalizeMove } from 'chessops/chess';
+import { Chess, normalizeMove } from 'chessops/chess';
 import { makeFen, parseFen } from 'chessops/fen';
-import { ChildNode, Node, PgnParser, makePgn, startingPosition } from 'chessops/pgn';
+import { ChildNode, Node, PgnParser, makePgn, makeVariant, startingPosition } from 'chessops/pgn';
 import { makeSanAndPlay, parseSan } from 'chessops/san';
 import { makeSquare, parseUci } from 'chessops/util';
-import { Antichess } from 'chessops/variant';
+import { setupPosition } from 'chessops/variant';
+import { moveSquares } from '../server/variant-rules.mjs';
+import { variants } from '../public/variants.mjs';
 
 export const MAX_POSITION_FILE = 128 * 1024;
 
 function positionNode(chess) {
     return {
         fen: makeFen(chess.toSetup()), turn: chess.turn, moveNumber: chess.fullmoves, rules: chess.rules,
-        check: chess.isCheck(), children: [],
+        check: chess.isCheck(), children: [], pockets: chess.pockets, dropSquares: [...chess.dropDests()].map(makeSquare),
     };
 }
 
 function followMove(chess, move, annotations) {
-    const castle = castlingSide(chess, move);
-    const destination = castle ? (castle === 'h' ? 'g' : 'c') + (chess.turn === 'white' ? '1' : '8') : makeSquare(move.to);
+    const lastMove = moveSquares(chess, move);
     const san = makeSanAndPlay(chess, normalizeMove(chess, move));
-    return { ...positionNode(chess), san, lastMove: [makeSquare(move.from), destination], annotations };
+    return { ...positionNode(chess), san, lastMove, annotations };
 }
 
 export function playReviewMove(current, notation) {
-    const rules = current.rules === 'antichess' ? Antichess : Chess;
-    const chess = rules.fromSetup(parseFen(current.fen).unwrap()).unwrap();
+    const chess = setupPosition(current.rules, parseFen(current.fen).unwrap()).unwrap();
     const input = notation.trim().replace(/^0-0(?:-0)?/, castle => castle.replaceAll('0', 'O'));
     const move = parseUci(input.toLowerCase()) || parseSan(chess, input);
     if (!move || !chess.isLegal(move)) throw new Error('That move is illegal in this position.');
@@ -45,7 +45,8 @@ export function exportReview(review) {
         headers.set('FEN', root.fen);
         headers.set('SetUp', '1');
     }
-    if (root.rules === 'antichess') headers.set('Variant', 'Antichess');
+    const variant = makeVariant(root.rules);
+    if (variant) headers.set('Variant', variant);
     const moves = new Node();
     const pending = [[root, moves]];
     while (pending.length) {
@@ -75,7 +76,7 @@ function importPgn(text) {
     const game = games[0];
     if (!game.moves.children.length && !game.headers.has('FEN')) throw new Error('The PGN has no playable moves or starting position.');
     const chess = startingPosition(game.headers).unwrap(undefined, () => { throw new Error('The PGN has an invalid starting position or variant.'); });
-    if (!['chess', 'antichess'].includes(chess.rules)) throw new Error('Import a standard chess or Giveaway game.');
+    if (!Object.values(variants).some(variant => variant.rules === chess.rules)) throw new Error('This PGN variant is not supported.');
     const root = positionNode(chess);
     const pending = [{ source: game.moves, position: chess, target: root }];
     let moves = 0;
@@ -97,6 +98,7 @@ function importPgn(text) {
         comments: game.comments,
         players: [game.headers.get('White'), game.headers.get('Black')],
         result: game.headers.get('Result') || '*',
+        engineCompatible: chess.rules === 'chess' && !/960|fischer/i.test(game.headers.get('Variant') || ''),
     };
 }
 

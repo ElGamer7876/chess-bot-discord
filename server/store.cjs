@@ -3,6 +3,8 @@ const { join } = require('node:path');
 const { randomInt } = require('node:crypto');
 const { Pool } = require('pg');
 const { ratingChange } = require('./elo.cjs');
+const { variants } = require('../public/variants.mjs');
+const { chess960Fen } = require('./variant-rules.mjs');
 const { GameError, newGame, startGame, timeControl, categories, presetNames, play, position, expire, snapshot } = require('./game.mjs');
 
 const db = new Pool({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 5000 });
@@ -11,10 +13,12 @@ db.on('error', error => console.error('PostgreSQL:', error.message));
 const gameQuery = `SELECT g.*, w.name AS white_name, b.name AS black_name,
     w.discord_id ~ '^[0-9]{16,22}$' AND w.preferences->>'visibility' IS DISTINCT FROM 'private' AS white_profile_visible,
     b.discord_id ~ '^[0-9]{16,22}$' AND b.preferences->>'visibility' IS DISTINCT FROM 'private' AS black_profile_visible,
-    COALESCE(wr.elo, 1500) AS white_elo, COALESCE(br.elo, 1500) AS black_elo
+    COALESCE(wvr.elo, wr.elo, 1500) AS white_elo, COALESCE(bvr.elo, br.elo, 1500) AS black_elo
     FROM games g JOIN players w ON w.uid = g.white_uid JOIN players b ON b.uid = g.black_uid
-    LEFT JOIN player_ratings wr ON wr.uid = g.white_uid AND wr.category = g.state->'control'->>'category'
-    LEFT JOIN player_ratings br ON br.uid = g.black_uid AND br.category = g.state->'control'->>'category'`;
+    LEFT JOIN player_ratings wr ON wr.uid = g.white_uid AND wr.category = g.state->'control'->>'category' AND NOT (g.state ? 'variant')
+    LEFT JOIN player_ratings br ON br.uid = g.black_uid AND br.category = g.state->'control'->>'category' AND NOT (g.state ? 'variant')
+    LEFT JOIN variant_ratings wvr ON wvr.uid = g.white_uid AND wvr.category = g.state->'control'->>'category' AND wvr.variant = g.state->>'variant'
+    LEFT JOIN variant_ratings bvr ON bvr.uid = g.black_uid AND bvr.category = g.state->'control'->>'category' AND bvr.variant = g.state->>'variant'`;
 
 async function transaction(action) {
     const client = await db.connect();
@@ -88,9 +92,9 @@ function validId(id, label = 'a game number') {
 async function readGame(id, uid) {
     return transaction(async client => {
         const game = await getLocked(client, validId(id));
-        const privateChallenge = game.state.status === 'pending' || game.state.reason === 'challenge expired';
-        if (privateChallenge && uid !== game.white_uid && uid !== game.black_uid) {
-            throw new GameError('Only the players in this challenge can view it.', 403);
+        const privateGame = game.state.privateGame || game.state.status === 'pending' || game.state.reason === 'challenge expired';
+        if (privateGame && uid !== game.white_uid && uid !== game.black_uid) {
+            throw new GameError('Only the players in this game can view it.', 403);
         }
         const now = Date.now();
         const previous = game.state.status;
@@ -106,10 +110,12 @@ async function saveGame(client, game) {
     if (state.rated && state.status === 'finished' && !state.ratings) {
         const { category } = state.control;
         const ids = [game.white_uid, game.black_uid].filter(uid => uid !== state.engine?.uid);
-        await client.query(`INSERT INTO player_ratings (uid, category)
-            SELECT uid, $2 FROM unnest($1::bigint[]) AS uid ORDER BY uid ON CONFLICT DO NOTHING`, [ids, category]);
-        const { rows } = await client.query(`SELECT uid, elo, played FROM player_ratings
-            WHERE uid = ANY($1::bigint[]) AND category = $2 ORDER BY uid FOR UPDATE`, [ids, category]);
+        const variant = state.variant && state.variant !== 'standard' ? [state.variant] : [];
+        const table = variant.length ? 'variant_ratings' : 'player_ratings';
+        await client.query(`INSERT INTO ${table} (uid, category${variant.length ? ', variant' : ''})
+            SELECT uid, $2${variant.length ? ', $3' : ''} FROM unnest($1::bigint[]) AS uid ORDER BY uid ON CONFLICT DO NOTHING`, [ids, category, ...variant]);
+        const { rows } = await client.query(`SELECT uid, elo, played FROM ${table}
+            WHERE uid = ANY($1::bigint[]) AND category = $2 ${variant.length ? 'AND variant = $3' : ''} ORDER BY uid FOR UPDATE`, [ids, category, ...variant]);
         const whiteRating = rows.find(row => row.uid === game.white_uid);
         const blackRating = rows.find(row => row.uid === game.black_uid);
         const white = whiteRating?.elo ?? state.engine.elo;
@@ -117,10 +123,10 @@ async function saveGame(client, game) {
         const score = { '1-0': 1, '0-1': 0, '1/2-1/2': 0.5 }[state.result];
         const whiteChange = whiteRating ? ratingChange(white, black, score, whiteRating.played) : 0;
         const blackChange = blackRating ? ratingChange(black, white, 1 - score, blackRating.played) : 0;
-        await client.query(`UPDATE player_ratings SET played = played + 1,
+        await client.query(`UPDATE ${table} SET played = played + 1,
             elo = elo + CASE WHEN uid = $1 THEN $4::integer ELSE $5::integer END
-            WHERE uid IN ($1, $2) AND category = $3 AND uid = ANY($6::bigint[])`,
-            [game.white_uid, game.black_uid, category, whiteChange, blackChange, ids]);
+            WHERE uid IN ($1, $2) AND category = $3 AND uid = ANY($6::bigint[]) ${variant.length ? 'AND variant = $7' : ''}`,
+            [game.white_uid, game.black_uid, category, whiteChange, blackChange, ids, ...variant]);
         state.ratings = {
             white: { before: white, after: white + whiteChange },
             black: { before: black, after: black + blackChange },
@@ -137,12 +143,13 @@ function seatPlayers(first, second, rated, color = 'random') {
 
 async function createGame(client, first, second, control, options) {
     const { rated, color, active, engine, variant = 'standard' } = options;
-    if (!['standard', 'giveaway'].includes(variant)) throw new GameError('Choose a supported chess variant.');
-    if (rated && variant === 'giveaway') throw new GameError('Giveaway games are casual.');
+    if (!Object.hasOwn(variants, variant)) throw new GameError('Choose a supported chess variant.');
     if (rated && control.untimed) throw new GameError('Untimed games are casual.');
     const [white, black] = seatPlayers(first, second, rated, color);
     const state = newGame(control.minutes, control.increment, control, rated);
     if (variant !== 'standard') state.variant = variant;
+    if (variant === 'chess960') state.startFen = chess960Fen(randomInt(960));
+    if (options.privateGame) state.privateGame = true;
     if (!control.untimed) {
         state.openingGraceMs = control.days ? control.days * 86_400_000 :
             { bullet: 20_000, blitz: 30_000, rapid: 45_000, classical: 60_000 }[control.category];
@@ -246,7 +253,7 @@ async function changeGame(actor, input, id) {
                 const opponent = wasWhite ? source.black_uid : source.white_uid;
                 await checkChallengeRecipient(client, user.uid, opponent);
                 game = await createGame(client, user.uid, opponent, source.state.control, {
-                    rated: source.state.rated, color: wasWhite ? 'black' : 'white', variant: source.state.variant,
+                    rated: source.state.rated, color: wasWhite ? 'black' : 'white', variant: source.state.variant, privateGame: source.state.privateGame,
                 });
                 game.state.rematchOf = source.id;
                 source.state.rematchId = game.id;
@@ -272,7 +279,7 @@ async function changeGame(actor, input, id) {
 async function recentGames(uid, publicOnly = false) {
     const { rows } = await db.query(`${gameQuery}
         WHERE (g.white_uid = $1 OR g.black_uid = $1)
-        AND (NOT $2::boolean OR g.state->>'status' IN ('active', 'finished'))
+        AND (NOT $2::boolean OR g.state->>'status' IN ('active', 'finished') AND g.state->>'privateGame' IS DISTINCT FROM 'true')
         ORDER BY (NOT $2::boolean AND g.state->>'status' IN ('active', 'pending')) DESC, g.id DESC LIMIT 25`, [uid, publicOnly]);
     return rows.map(game => ({
         id: game.id, white: game.white_name, black: game.black_name,
@@ -281,8 +288,11 @@ async function recentGames(uid, publicOnly = false) {
     }));
 }
 
-async function ratings(uid) {
-    const { rows } = await db.query('SELECT category, elo, played FROM player_ratings WHERE uid = $1', [uid]);
+async function ratings(uid, variant = 'standard') {
+    if (!Object.hasOwn(variants, variant)) throw new GameError('Choose a supported chess variant.');
+    const { rows } = variant === 'standard' ?
+        await db.query('SELECT category, elo, played FROM player_ratings WHERE uid = $1', [uid]) :
+        await db.query('SELECT category, elo, played FROM variant_ratings WHERE uid = $1 AND variant = $2', [uid, variant]);
     return categories.map(category => rows.find(row => row.category === category) || { category, elo: 1500, played: 0 });
 }
 
@@ -353,7 +363,7 @@ async function publicProfile(id, viewer) {
     const account = rows[0];
     if (!account) throw new GameError('Player not found.', 404);
     if (account.visibility === 'private' && viewer !== uid) throw new GameError('This player’s profile is private.', 403);
-    const [scores, games, totals, headToHead] = await Promise.all([
+    const [scores, games, totals, headToHead, variantScores] = await Promise.all([
         ratings(uid), recentGames(uid, viewer !== uid),
         db.query(`SELECT count(*)::integer AS played,
             count(*) FILTER (WHERE state->>'result' = '1/2-1/2')::integer AS draws,
@@ -361,11 +371,12 @@ async function publicProfile(id, viewer) {
                 OR (black_uid = $1 AND state->>'result' = '0-1'))::integer AS wins
             FROM games WHERE (white_uid = $1 OR black_uid = $1) AND state->>'status' = 'finished'`, [uid]),
         viewer && viewer !== uid ? sharedGameRecord(uid, viewer) : null,
+        db.query('SELECT variant, category, elo, played FROM variant_ratings WHERE uid = $1', [uid]),
     ]);
     const { played, draws, wins } = totals.rows[0];
     const friendship = viewer && viewer !== uid ?
         { relationship: account.relationship, canRequest: account.accepts_requests } : null;
-    return { uid, name: account.name, username: account.username, bio: account.bio, ratings: scores, games,
+    return { uid, name: account.name, username: account.username, bio: account.bio, ratings: scores, variantRatings: variantScores.rows, games,
         record: { played, wins, draws, losses: played - wins - draws }, headToHead, friendship };
 }
 

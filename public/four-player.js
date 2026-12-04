@@ -44,6 +44,7 @@ export function createFourPlayer({ api, navigate, signedIn, embedded }) {
     let focused;
     let messages;
     let moves;
+    let livePublic = false;
 
     for (let y = 13; y >= 0; y--) {
         for (let x = 0; x < 14; x++) {
@@ -111,22 +112,22 @@ export function createFourPlayer({ api, navigate, signedIn, embedded }) {
         const active = state?.status === 'active';
         const joined = state?.seat >= 0;
         const occupied = state?.seats.filter(Boolean).length;
-        let status = 'Casual teams · Invite three players to start.';
+        let status = 'Teams · Find players or invite three friends.';
         if (!state && room) status = 'Loading room…';
-        if (waiting) status = occupied + ' of 4 players ready · ' + state.control;
+        if (waiting) status = occupied + ' of 4 players ready · ' + state.control + ' · ' + (state.rated ? 'Rated' : 'Casual');
         if (active) status = 'Your turn' + (state.checked === state.turn ? ' · In check' : '');
         if (active && state.turn !== state.seat) status = colors[state.turn] + ' to move' + (state.checked === state.turn ? ' · In check' : '');
         if (state?.status === 'finished') status = (state.winner == null ? 'Draw' : sides[state.winner] + ' win') + ' · ' + state.reason;
         if (state?.status === 'cancelled') status = 'Game cancelled · ' + state.reason;
         byId('status').textContent = status;
         byId('create').hidden = !!room || !authenticated;
-        byId('invite').hidden = !waiting;
-        if (waiting) byId('link').value = new URL('/four-player/' + room,
+        byId('invite').hidden = !waiting || state.quick;
+        if (waiting && !state.quick) byId('link').value = new URL('/four-player/' + room,
             embedded ? 'https://chess.bot.j8.cl' : location.origin).href;
         const signIn = byId('signin');
         signIn.href = '/auth/login?next=' + encodeURIComponent(location.pathname);
         signIn.hidden = authenticated || embedded || !!state && !waiting;
-        byId('join').hidden = !waiting || !authenticated || joined;
+        byId('join').hidden = !waiting || !authenticated || joined || state.quick;
         byId('leave').hidden = !waiting || !joined;
         byId('leave').textContent = state?.host ? 'Close room' : 'Leave room';
         byId('resign').hidden = !active || !joined;
@@ -142,6 +143,8 @@ export function createFourPlayer({ api, navigate, signedIn, embedded }) {
         for (const [index, seat] of seats.entries()) {
             seat.name.textContent = state.seats[index]?.name || 'Open seat';
             if (index === state.seat) seat.name.textContent += ' (you)';
+            const rating = state.ratings?.[index];
+            if (rating) seat.name.textContent += ' · ' + rating.before + ' → ' + rating.after;
             seat.row.dataset.running = String(active && state.turn === index);
         }
         renderClocks();
@@ -186,6 +189,25 @@ export function createFourPlayer({ api, navigate, signedIn, embedded }) {
         }
     }
 
+    async function publicRooms() {
+        try {
+            const rooms = await api('/api/four-player');
+            if (!livePublic) return;
+            const list = byId('public-list');
+            byId('public').hidden = !rooms.length;
+            list.replaceChildren(...rooms.map(room => {
+                const item = document.createElement('li');
+                const link = document.createElement('a');
+                link.href = '/four-player/' + room.code;
+                link.textContent = room.control + ' · ' + (room.rated ? 'Rated' : 'Casual') + ' · ' + room.occupied + '/4';
+                item.append(link);
+                return item;
+            }));
+        } catch {
+            // A later refresh can restore the list.
+        }
+    }
+
     function update(result) {
         if (state?.ply !== result.ply || state?.status !== result.status || state?.seat !== result.seat) {
             selected = promotion = null;
@@ -209,14 +231,14 @@ export function createFourPlayer({ api, navigate, signedIn, embedded }) {
         }
     }
 
-    async function action(input) {
+    async function action(input, quick = false) {
         if (busy) return false;
         const current = route;
         busy = true;
         render();
         byId('error').textContent = '';
         try {
-            const result = await api('/api/four-player' + (room ? '/' + room : ''), input);
+            const result = await api('/api/four-player' + (room ? '/' + room : quick ? '/quick' : ''), input);
             if (current !== route) return false;
             if (room) update(result);
             else navigate('/four-player/' + result.code);
@@ -234,7 +256,8 @@ export function createFourPlayer({ api, navigate, signedIn, embedded }) {
 
     byId('create').addEventListener('submit', event => {
         event.preventDefault();
-        void action({ control: byId('control').value });
+        void action({ control: byId('control').value, rated: byId('mode').value === 'rated',
+            visibility: byId('visibility').value }, event.submitter?.value === 'quick');
     });
     byId('join').addEventListener('click', () => action({ operation: 'join' }));
     byId('leave').addEventListener('click', () => action({ operation: 'leave' }));
@@ -269,6 +292,8 @@ export function createFourPlayer({ api, navigate, signedIn, embedded }) {
         onRoute(active, code) {
             clearInterval(timer);
             room = code;
+            livePublic = active && !room;
+            byId('public').hidden = true;
             route++;
             state = selected = promotion = painted = messages = moves = null;
             busy = loading = false;
@@ -283,6 +308,9 @@ export function createFourPlayer({ api, navigate, signedIn, embedded }) {
                     renderClocks();
                     if (++ticks % 6 === 0) void load();
                 }, 250);
+            } else {
+                void publicRooms();
+                timer = setInterval(publicRooms, 5000);
             }
         },
     };

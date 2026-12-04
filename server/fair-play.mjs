@@ -33,6 +33,7 @@ async function scanFairPlayGame() {
     const { rows } = await db.query(`SELECT g.id, g.state, f.progress FROM games g
         LEFT JOIN fair_play_checks f ON g.id = f.game_id
         WHERE g.state->>'status' = 'finished' AND g.state->>'rated' = 'true'
+          AND COALESCE(g.state->>'variant', 'standard') = 'standard'
           AND NOT (g.state ? 'engine') AND jsonb_array_length(g.state->'history') >= 28
           AND f.completed_at IS NULL ORDER BY g.id LIMIT 1`);
     const game = rows[0];
