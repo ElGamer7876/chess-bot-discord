@@ -128,7 +128,7 @@ function importPgn(text) {
         comments: game.comments,
         players: [game.headers.get('White'), game.headers.get('Black')],
         result: game.headers.get('Result') || '*',
-        engineCompatible: chess.rules === 'chess' && !/960|fischer/i.test(game.headers.get('Variant') || ''),
+        variant: customVariant || (/960|fischer/i.test(game.headers.get('Variant') || '') ? 'chess960' : undefined),
     };
 }
 

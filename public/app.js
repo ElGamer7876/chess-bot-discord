@@ -273,7 +273,7 @@ async function loadChessground() {
     const root = document.documentElement;
     root.dataset.boardFallback = '';
     try {
-        boardLibrary = await import('/generated/board.js?v=8');
+        boardLibrary = await import('/generated/board.js?v=9');
         delete root.dataset.boardFallback;
         boardLibrary.Chessground(byId('preview-lichess'), { fen: startFen, viewOnly: true, drawable: { enabled: false } });
         if (game) showGame(game);
@@ -697,7 +697,7 @@ function selectPlayAction(action, focus = true) {
     byId('challenge-rival').hidden = byId('rival-uid').disabled = open;
     byId('challenge-link-help').hidden = !open;
     byId('challenge-submit').textContent = open ? 'Create game' : 'Send challenge';
-    if (focus && action) byId(open ? 'challenge-variant' : action === 'friend' ? 'rival-uid' : 'engine-pace').focus();
+    if (focus && action) byId(open ? 'challenge-variant' : action === 'friend' ? 'rival-uid' : 'engine-variant').focus();
 }
 
 function prepareChallenge(uid) {
@@ -1373,7 +1373,7 @@ async function initialize() {
     document.documentElement.dataset.boardFallback = '';
     board(byId('preview-board'), startFen, false);
     lobbyViews();
-    for (const id of ['challenge-variant', 'queue-variant', 'profile-rating-variant']) {
+    for (const id of ['challenge-variant', 'queue-variant', 'engine-variant', 'profile-rating-variant']) {
         byId(id).replaceChildren(...Object.entries(variants).map(([value, variant]) => new Option(variant.name, value)));
     }
     byId('profile-rating-variant').addEventListener('change', showProfileRatings);
@@ -1484,7 +1484,7 @@ async function initialize() {
         const current = fourPlayerPath.exec(location.pathname);
         fourPlayer.onRoute(!!current, current?.[1]);
     }).catch(() => { byId('four-player-error').textContent = 'The four-player board could not load. Reload and try again.'; });
-    import('/position-review.js?v=7').then(({ createPositionReview }) => {
+    import('/position-review.js?v=8').then(({ createPositionReview }) => {
         positionReview = createPositionReview({ boardLibrary: () => boardLibrary, renderSquares: board, promotionMove, api, signedIn: () => !!profile });
         positionReview.open();
     }).catch(() => { byId('import-feedback').textContent = 'Review could not load. Reload and try again.'; });
@@ -1492,7 +1492,7 @@ async function initialize() {
         tv = createTv({ api, clock, boardLibrary: () => boardLibrary, renderSquares: board, internalPath, controlLabel, showPlayerName });
         tv.setActive(tvPath.test(location.pathname));
     }).catch(() => { byId('tv-status').textContent = 'Chess TV could not load. Reload and try again.'; });
-    import('/play-modes.js?v=8').then(({ createPlayModes }) => {
+    import('/play-modes.js?v=9').then(({ createPlayModes }) => {
         playModes = createPlayModes({
             api, navigate, signedIn: () => !!profile, gameState: () => ({ game, reviewPly }),
             boardLibrary: () => boardLibrary, renderSquares: board, promotionMove,

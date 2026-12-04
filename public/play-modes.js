@@ -33,18 +33,28 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
     async function updateCounts() {
         const selected = byId('queue-variant').value;
         try {
-            const { modes, engine } = await api('/api/lobby?variant=' + encodeURIComponent(selected));
+            const { modes } = await api('/api/lobby?variant=' + encodeURIComponent(selected));
             if (byId('queue-variant').value !== selected) return;
-            ready = engine;
-            showEngineAvailability(ready ? '' : 'Stockfish is temporarily unavailable.');
             for (const tile of tiles) {
                 const count = modes[tile.dataset.pace];
                 if (count) tile.querySelector('.mode-count').textContent = count.playing + ' playing | ' + count.waiting + ' waiting';
             }
         } catch {
-            ready = false;
-            showEngineAvailability('Could not reach Stockfish. Trying again…');
             for (const tile of tiles) tile.querySelector('.mode-count').textContent = '';
+        }
+    }
+
+    async function updateEngine() {
+        const selected = byId('engine-variant').value;
+        try {
+            const { available } = await api('/api/engine/status?variant=' + encodeURIComponent(selected));
+            if (byId('engine-variant').value !== selected) return;
+            ready = available;
+            showEngineAvailability(ready ? '' : 'The engine for this variant is temporarily unavailable.');
+        } catch {
+            if (byId('engine-variant').value !== selected) return;
+            ready = false;
+            showEngineAvailability('Could not reach the engine. Trying again…');
         }
     }
 
@@ -98,6 +108,7 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
     setInterval(() => {
         if (!inLobby || document.hidden) return;
         updateCounts();
+        if (!byId('engine-panel').hidden) void updateEngine();
         if (signedIn()) queue('poll');
     }, 4000);
 
@@ -105,6 +116,13 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
     engineModes.replaceChildren(...Array.from(byId('challenge-pace').options)
         .filter(option => !['custom', 'custom-daily', 'untimed'].includes(option.value)).map(option => option.cloneNode(true)));
     const engineForm = byId('engine-game');
+    byId('engine-variant').addEventListener('change', () => {
+        ready = false;
+        showEngineAvailability();
+        void updateEngine();
+    });
+    byId('new-engine-game').addEventListener('click', () => { void updateEngine(); });
+    void updateEngine();
     const syncEngine = () => {
         const level = byId('engine-level').value;
         const custom = level === 'custom';
@@ -128,6 +146,7 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
             const level = byId('engine-level').value;
             const config = {
                 preset: engineModes.value,
+                variant: byId('engine-variant').value,
                 rated: level === 'matched' && byId('engine-rated').checked,
                 color: byId('engine-color').value,
                 customElo: level === 'custom' ? byId('engine-elo').valueAsNumber : undefined,
@@ -195,7 +214,7 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
         const result = byId('analysis-result');
         const ply = reviewPly ?? game.history.length;
         button.disabled = true;
-        result.textContent = 'Stockfish 19 is analyzing…';
+        result.textContent = 'Analyzing with Stockfish…';
         try {
             const response = await api('/api/games/' + game.id + '/analysis?ply=' + ply);
             if (currentGame !== game.id) return;
@@ -316,7 +335,7 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
         },
         onBoardReady() { if (!byId('puzzles').hidden) renderPuzzle(); },
         onGame(game, participant) {
-            byId('game-analysis').hidden = !signedIn() || game.status !== 'finished' || game.variant !== 'standard';
+            byId('game-analysis').hidden = !signedIn() || game.status !== 'finished';
             const chat = participant && !game.engine && ['active', 'finished'].includes(game.status);
             byId('game-chat').hidden = !chat;
             if (chat && Date.now() - lastChatPoll > 3500) fetchChat(game.id);

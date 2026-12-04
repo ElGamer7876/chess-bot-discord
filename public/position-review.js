@@ -67,7 +67,7 @@ export function createPositionReview({ boardLibrary, renderSquares, promotionMov
         const library = boardLibrary();
         if (!current || !library) return;
         version++;
-        byId('import-analysis').hidden = current.rules !== 'chess' || imported.engineCompatible === false;
+        byId('import-analysis').hidden = false;
         byId('import-analysis-result').textContent = '';
         byId('import-analyze').disabled = false;
         byId('import-move-feedback').textContent = '';
@@ -203,7 +203,9 @@ export function createPositionReview({ boardLibrary, renderSquares, promotionMov
         button.disabled = true;
         result.textContent = 'Analyzing…';
         try {
-            const response = await api('/api/analysis/position', { fen: line[ply].fen });
+            const current = line[ply];
+            const variant = imported.variant || Object.keys(variants).find(key => variants[key].rules === current.rules);
+            const response = await api('/api/analysis/position', { fen: current.fen, variant, duck: current.duck });
             if (version !== currentVersion) return;
             const score = response.evaluation;
             const value = (response.turn === 'black' ? -1 : 1) * (score?.value ?? 0);
@@ -211,7 +213,11 @@ export function createPositionReview({ boardLibrary, renderSquares, promotionMov
                 score ? (value >= 0 ? '+' : '') + (value / 100).toFixed(2) + ' for White' : 'No evaluation';
             result.textContent = response.terminal ? 'The game is over in this position.' :
                 [evaluation, response.move && 'Best move ' + response.move, score?.line.length && score.line.join(' ')].filter(Boolean).join(' · ');
-            ground?.setAutoShapes(response.move ? [{ orig: response.move.slice(0, 2), dest: response.move.slice(2, 4), brush: 'green' }] : []);
+            const shapes = current.rules === 'duck' ? boardLibrary().duckDrawable(current.duck).autoShapes : [];
+            if (/^[a-h][1-8][a-h][1-8]/.test(response.move)) {
+                shapes.push({ orig: response.move.slice(0, 2), dest: response.move.slice(2, 4), brush: 'green' });
+            }
+            ground?.setAutoShapes(shapes);
         } catch (error) {
             if (version === currentVersion) result.textContent = error.message;
         } finally {

@@ -173,7 +173,8 @@ function safeReturn(path) {
 app.get('/api/config', (_req, res) => res.json({ clientId }));
 app.get('/api/tv', asyncRoute(async (req, res) => res.json(await liveGames(req.query.mode))));
 app.get('/api/leaderboard', asyncRoute(async (req, res) => res.json(await leaderboard(req.query.mode))));
-app.get('/api/lobby', asyncRoute(async (req, res) => res.json({ modes: await lobbyCounts(req.query.variant), engine: engineAvailable() })));
+app.get('/api/lobby', asyncRoute(async (req, res) => res.json({ modes: await lobbyCounts(req.query.variant), engine: engineAvailable(req.query.variant) })));
+app.get('/api/engine/status', (req, res) => res.json({ available: engineAvailable(req.query.variant) }));
 app.post('/api/four-player', asyncRoute(async (req, res) => {
     res.status(201).json(await createFourPlayer(await webPlayer(req), req.body || {}));
 }));
@@ -309,7 +310,7 @@ app.get('/api/games/:id/analysis', asyncRoute(async (req, res) => {
 }));
 app.post('/api/analysis/position', asyncRoute(async (req, res) => {
     await requireSession(req);
-    res.json(await analyzePosition(req.body?.fen));
+    res.json(await analyzePosition(req.body?.fen, req.body?.variant, req.body?.duck));
 }));
 app.post('/api/games/:id/fair-play', asyncRoute(async (req, res) => {
     await reportFairPlay(req.params.id, (await requireSession(req)).uid, req.body?.reason);

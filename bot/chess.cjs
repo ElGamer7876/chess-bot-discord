@@ -40,8 +40,9 @@ const data = new SlashCommandBuilder()
         .addBooleanOption(option => option.setName('rated').setDescription('Update each player’s Elo after the game'))
         .addStringOption(variantOption)
         .addStringOption(colorOption))
-    .addSubcommand(command => command.setName('bot').setDescription('Play against Stockfish 19')
+    .addSubcommand(command => command.setName('bot').setDescription('Play a chess variant against Stockfish')
         .addStringOption(paceOption)
+        .addStringOption(variantOption)
         .addBooleanOption(option => option.setName('rated').setDescription('Update your Elo against a matched opponent'))
         .addIntegerOption(option => option.setName('elo').setDescription('Custom Elo for a casual game').setMinValue(600).setMaxValue(3190))
         .addIntegerOption(option => option.setName('minelo').setDescription('Minimum Elo for a casual range').setMinValue(600).setMaxValue(3190))
@@ -467,6 +468,7 @@ function setup(secret = configuredSecret()) {
             if (command === 'bot') {
                 const game = await request('/api/bot/engine', {
                     actor: actor(interaction.user), preset: interaction.options.getString('pace') ?? 'rapid',
+                    variant: interaction.options.getString('variant') ?? 'standard',
                     rated: interaction.options.getBoolean('rated') ?? true,
                     color: interaction.options.getString('color') ?? 'random',
                     customElo: interaction.options.getInteger('elo') ?? undefined,
