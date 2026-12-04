@@ -7,9 +7,9 @@
     <title>Chess on Discord</title>
     <link rel="icon" type="image/png" href="/assets/chess-icon.png">
     <script src="/theme.js?v=3"></script>
-    <link rel="stylesheet" href="/styles.css?v=13">
+    <link rel="stylesheet" href="/styles.css?v=14">
     <link rel="stylesheet" href="/generated/board.css">
-    <script type="module" src="/app.js?v=24"></script>
+    <script type="module" src="/app.js?v=25"></script>
 </head>
 <body>
     <header class="top" id="top">
@@ -448,8 +448,10 @@
             </section>
         </section>
         <section id="position-review" class="position-review" aria-labelledby="review-heading" hidden>
-            <section class="panel">
+            <section class="panel review-import">
                 <h1 id="review-heading">Analysis board</h1>
+                <details>
+                <summary>Import PGN or FEN</summary>
                 <form id="import-position">
                     <label for="import-format">Format</label>
                     <select id="import-format"><option value="pgn">PGN game</option><option value="fen">FEN position</option></select>
@@ -460,19 +462,38 @@
                     <input id="import-file" type="file" accept=".pgn,.fen" disabled>
                 </form>
                 <p id="import-feedback" role="status">Files are processed in this browser.</p>
+                </details>
+                <button id="import-reset" type="button" disabled>Starting position</button>
             </section>
-            <div id="imported-board-view" class="board-pair" role="group" aria-label="Imported chessboard" hidden>
+            <div id="imported-board-view" class="board-pair" role="group" aria-label="Analysis chessboard" hidden>
                 <div id="imported-board" class="lichess-board"></div>
                 <div id="imported-fallback" class="board board-green"></div>
             </div>
             <section class="panel" id="import-position-panel" aria-labelledby="import-description" hidden>
                 <h2 id="import-description" aria-live="polite"></h2>
-                <div class="move-controls" aria-label="Review imported moves">
+                <div class="move-controls" aria-label="Navigate moves">
                     <button type="button" id="import-first" aria-label="First position">⏮</button>
                     <button type="button" id="import-previous" aria-label="Previous position">◀</button>
                     <button type="button" id="import-next" aria-label="Next position">▶</button>
                     <button type="button" id="import-last" aria-label="Last position">⏭</button>
+                    <button type="button" id="import-flip" aria-pressed="false">Flip board</button>
                 </div>
+                <form id="import-move-form">
+                    <label for="import-move">Enter a move</label>
+                    <div class="form-row">
+                        <input id="import-move" maxlength="12" required placeholder="e4 or e2e4" spellcheck="false" autocomplete="off">
+                        <button type="submit">Play</button>
+                    </div>
+                </form>
+                <form id="import-promotion" hidden>
+                    <label for="import-promotion-role">Promote to</label>
+                    <select id="import-promotion-role">
+                        <option value="q">Queen</option><option value="r">Rook</option><option value="b">Bishop</option><option value="n">Knight</option>
+                        <option value="k" hidden disabled>King</option>
+                    </select>
+                    <button type="submit">Promote</button>
+                </form>
+                <p id="import-move-feedback" role="status"></p>
                 <ol id="import-history" aria-label="Current move line"></ol>
                 <div id="import-analysis" hidden>
                     <button id="import-analyze" type="button">Analyze position with Stockfish</button>
@@ -482,6 +503,7 @@
                     <h3>Continuations</h3>
                     <div id="import-branches"></div>
                 </div>
+                <button id="import-export" type="button">Download PGN</button>
             </section>
         </section>
         <section id="tv" class="tv-layout" hidden>

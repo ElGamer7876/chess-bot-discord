@@ -230,12 +230,13 @@ async function loadChessground() {
     const root = document.documentElement;
     root.dataset.boardFallback = '';
     try {
-        boardLibrary = await import('/generated/board.js?v=3');
+        boardLibrary = await import('/generated/board.js?v=4');
         delete root.dataset.boardFallback;
         boardLibrary.Chessground(byId('preview-lichess'), { fen: startFen, viewOnly: true, drawable: { enabled: false } });
         if (game) showGame(game);
         playModes?.onBoardReady();
         tv?.onBoardReady();
+        positionReview?.open();
     } catch {
         boardLibrary = null;
         root.dataset.boardFallback = '';
@@ -1235,7 +1236,7 @@ function applyRoute() {
     } else if (leaderboardPage) {
         showLeaderboard();
     } else if (reviewPage) {
-        if (positionReview) requestAnimationFrame(() => positionReview.redraw());
+        if (positionReview) requestAnimationFrame(() => positionReview.open());
     } else if (puzzlePage || tvPage || fourPlayerPage || friendsPage) {
         return;
     } else {
@@ -1355,8 +1356,9 @@ async function initialize() {
         const current = fourPlayerPath.exec(location.pathname);
         fourPlayer.onRoute(!!current, current?.[1]);
     }).catch(() => { byId('four-player-error').textContent = 'The four-player board could not load. Reload and try again.'; });
-    import('/position-review.js?v=2').then(({ createPositionReview }) => {
-        positionReview = createPositionReview({ boardLibrary: () => boardLibrary, renderSquares: board, api, signedIn: () => !!profile });
+    import('/position-review.js?v=3').then(({ createPositionReview }) => {
+        positionReview = createPositionReview({ boardLibrary: () => boardLibrary, renderSquares: board, promotionMove, api, signedIn: () => !!profile });
+        positionReview.open();
     }).catch(() => { byId('import-feedback').textContent = 'Review could not load. Reload and try again.'; });
     import('/tv.js?v=2').then(({ createTv }) => {
         tv = createTv({ api, clock, boardLibrary: () => boardLibrary, renderSquares: board, internalPath, controlLabel, showPlayerName });

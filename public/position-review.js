@@ -1,14 +1,60 @@
 const byId = id => document.getElementById(id);
 
-export function createPositionReview({ boardLibrary, renderSquares, api, signedIn }) {
+export function createPositionReview({ boardLibrary, renderSquares, promotionMove, api, signedIn }) {
     let imported;
     let line = [];
     let ply = 0;
     let ground;
     let version = 0;
+    let selected;
+    let promotion;
+    let flipped = false;
 
     function label(position, move) {
         return position.moveNumber + (position.turn === 'white' ? '. ' : '… ') + move.san;
+    }
+
+    function boardConfig(current) {
+        return boardLibrary().boardSettings(current.fen, !promotion, current.rules === 'antichess' ? 'giveaway' : 'standard');
+    }
+
+    function renderFallback(current, config) {
+        const fallback = byId('imported-fallback');
+        renderSquares(fallback, current.fen, true, { color: 'white', flipped, selected, select: selectSquare });
+        const legal = config.movable.dests.get(selected) || [];
+        for (const button of fallback.children) button.toggleAttribute('data-legal', legal.includes(button.dataset.square));
+    }
+
+    function selectSquare(square) {
+        const current = line[ply];
+        const config = boardConfig(current);
+        const dests = config.movable.dests;
+        if (dests.get(selected)?.includes(square)) return moveOnBoard(selected, square);
+        selected = dests.has(square) && selected !== square ? square : undefined;
+        renderFallback(current, config);
+        if (selected) byId('imported-fallback').querySelector('[data-square="' + selected + '"]')?.focus();
+    }
+
+    function tryMove(notation) {
+        const feedback = byId('import-move-feedback');
+        try {
+            const child = boardLibrary().playReviewMove(line[ply], notation);
+            byId('import-move').value = '';
+            advance(child);
+        } catch (error) {
+            showPosition();
+            feedback.textContent = error.message;
+        }
+    }
+
+    function moveOnBoard(from, to) {
+        const current = line[ply];
+        if (promotionMove(current.fen, from, to)) {
+            promotion = from + to;
+            selected = undefined;
+            showPosition();
+            byId('import-promotion-role').focus();
+        } else tryMove(from + to);
     }
 
     function showPosition() {
@@ -19,14 +65,21 @@ export function createPositionReview({ boardLibrary, renderSquares, api, signedI
         byId('import-analysis').hidden = current.rules !== 'chess';
         byId('import-analysis-result').textContent = '';
         byId('import-analyze').disabled = false;
+        byId('import-move-feedback').textContent = '';
+        byId('import-promotion').hidden = !promotion;
+        const king = byId('import-promotion-role').querySelector('[value=k]');
+        king.hidden = king.disabled = current.rules !== 'antichess';
+        if (king.disabled && byId('import-promotion-role').value === 'k') byId('import-promotion-role').value = 'q';
+        const movement = boardConfig(current);
         const config = {
-            fen: current.fen, turnColor: current.turn, lastMove: current.lastMove || [],
-            viewOnly: true, drawable: { enabled: false, autoShapes: [] }, check: current.check,
+            ...movement, fen: current.fen, orientation: flipped ? 'black' : 'white', lastMove: current.lastMove || [],
+            drawable: { enabled: true, autoShapes: [] },
         };
+        config.movable.events = { after: moveOnBoard };
         if (ground) ground.set(config);
         byId('imported-board-view').hidden = false;
         if (!ground) ground = library.Chessground(byId('imported-board'), config);
-        renderSquares(byId('imported-fallback'), current.fen, false);
+        renderFallback(current, movement);
         const players = imported.players?.filter(Boolean).join(' vs. ');
         byId('import-description').textContent = [players, imported.result === '*' ? '' : imported.result,
             current.turn === 'white' ? 'White to move' : 'Black to move'].filter(Boolean).join(' · ');
@@ -56,6 +109,7 @@ export function createPositionReview({ boardLibrary, renderSquares, api, signedI
 
     function go(target) {
         ply = target;
+        selected = promotion = undefined;
         showPosition();
     }
 
@@ -65,14 +119,18 @@ export function createPositionReview({ boardLibrary, renderSquares, api, signedI
         go(ply + 1);
     }
 
+    function showReview(review) {
+        imported = review;
+        line = [imported.root];
+        byId('import-position-panel').hidden = false;
+        go(0);
+    }
+
     function importText(text, format) {
         const library = boardLibrary();
         if (!library) throw new Error('The board is still loading. Try again in a moment.');
-        imported = library.importPosition(text, format);
-        line = [imported.root];
+        showReview(library.importPosition(text, format));
         byId('import-feedback').textContent = format === 'pgn' ? 'Game loaded.' : 'Position loaded.';
-        byId('import-position-panel').hidden = false;
-        go(0);
     }
 
     byId('import-position').addEventListener('submit', event => {
@@ -104,6 +162,30 @@ export function createPositionReview({ boardLibrary, renderSquares, api, signedI
     });
 
     byId('import-first').addEventListener('click', () => go(0));
+    byId('import-reset').addEventListener('click', () => showReview(boardLibrary().newReview()));
+    byId('import-flip').addEventListener('click', event => {
+        flipped = !flipped;
+        event.currentTarget.setAttribute('aria-pressed', String(flipped));
+        ground?.set({ orientation: flipped ? 'black' : 'white' });
+        renderFallback(line[ply], boardConfig(line[ply]));
+    });
+    byId('import-move-form').addEventListener('submit', event => {
+        event.preventDefault();
+        tryMove(byId('import-move').value);
+    });
+    byId('import-promotion').addEventListener('submit', event => {
+        event.preventDefault();
+        if (promotion) tryMove(promotion + byId('import-promotion-role').value);
+    });
+    byId('import-export').addEventListener('click', () => {
+        const pgn = boardLibrary().exportReview(imported);
+        const link = document.createElement('a');
+        const url = URL.createObjectURL(new Blob([pgn], { type: 'application/x-chess-pgn' }));
+        link.href = url;
+        link.download = 'analysis.pgn';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
     byId('import-analyze').addEventListener('click', async event => {
         const button = event.currentTarget;
         const result = byId('import-analysis-result');
@@ -140,6 +222,14 @@ export function createPositionReview({ boardLibrary, renderSquares, api, signedI
         }
         go(line.length - 1);
     });
-    byId('import-submit').disabled = byId('import-file').disabled = false;
-    return { redraw() { ground?.redrawAll(); } };
+    return {
+        open() {
+            const library = boardLibrary();
+            if (!library) return;
+            byId('import-reset').disabled = byId('import-submit').disabled = byId('import-file').disabled = false;
+            if (byId('position-review').hidden) return;
+            if (!imported) showReview(library.newReview());
+            else ground?.redrawAll();
+        },
+    };
 }

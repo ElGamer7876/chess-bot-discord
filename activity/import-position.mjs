@@ -1,8 +1,9 @@
-import { Chess, castlingSide } from 'chessops/chess';
+import { Chess, castlingSide, normalizeMove } from 'chessops/chess';
 import { makeFen, parseFen } from 'chessops/fen';
-import { PgnParser, startingPosition } from 'chessops/pgn';
+import { ChildNode, Node, PgnParser, makePgn, startingPosition } from 'chessops/pgn';
 import { makeSanAndPlay, parseSan } from 'chessops/san';
-import { makeSquare } from 'chessops/util';
+import { makeSquare, parseUci } from 'chessops/util';
+import { Antichess } from 'chessops/variant';
 
 export const MAX_POSITION_FILE = 128 * 1024;
 
@@ -11,6 +12,51 @@ function positionNode(chess) {
         fen: makeFen(chess.toSetup()), turn: chess.turn, moveNumber: chess.fullmoves, rules: chess.rules,
         check: chess.isCheck(), children: [],
     };
+}
+
+function followMove(chess, move, annotations) {
+    const castle = castlingSide(chess, move);
+    const destination = castle ? (castle === 'h' ? 'g' : 'c') + (chess.turn === 'white' ? '1' : '8') : makeSquare(move.to);
+    const san = makeSanAndPlay(chess, normalizeMove(chess, move));
+    return { ...positionNode(chess), san, lastMove: [makeSquare(move.from), destination], annotations };
+}
+
+export function playReviewMove(current, notation) {
+    const rules = current.rules === 'antichess' ? Antichess : Chess;
+    const chess = rules.fromSetup(parseFen(current.fen).unwrap()).unwrap();
+    const input = notation.trim().replace(/^0-0(?:-0)?/, castle => castle.replaceAll('0', 'O'));
+    const move = parseUci(input.toLowerCase()) || parseSan(chess, input);
+    if (!move || !chess.isLegal(move)) throw new Error('That move is illegal in this position.');
+    const node = followMove(chess, move);
+    const existing = current.children.find(child => child.san === node.san);
+    if (existing) return existing;
+    current.children.push(node);
+    return node;
+}
+
+export function newReview() {
+    return { root: positionNode(Chess.default()), result: '*' };
+}
+
+export function exportReview(review) {
+    const { root, comments } = review;
+    const headers = new Map(review.headers);
+    if (!root.children.length || root.fen !== newReview().root.fen || root.rules !== 'chess') {
+        headers.set('FEN', root.fen);
+        headers.set('SetUp', '1');
+    }
+    if (root.rules === 'antichess') headers.set('Variant', 'Antichess');
+    const moves = new Node();
+    const pending = [[root, moves]];
+    while (pending.length) {
+        const [source, target] = pending.pop();
+        for (const child of source.children) {
+            const exported = new ChildNode({ ...child.annotations, san: child.san });
+            target.children.push(exported);
+            pending.push([child, exported]);
+        }
+    }
+    return makePgn({ headers, moves, comments });
 }
 
 function importFen(text) {
@@ -40,16 +86,15 @@ function importPgn(text) {
             const next = position.clone();
             const move = parseSan(next, child.data.san);
             if (!move) throw new Error('Illegal move ' + child.data.san + ' at move ' + next.fullmoves + '.');
-            const castle = castlingSide(next, move);
-            const destination = castle ? (castle === 'h' ? 'g' : 'c') + (next.turn === 'white' ? '1' : '8') : makeSquare(move.to);
-            const san = makeSanAndPlay(next, move);
-            const node = { ...positionNode(next), san, lastMove: [makeSquare(move.from), destination] };
+            const node = followMove(next, move, child.data);
             target.children.push(node);
             if (child.children.length) pending.push({ source: child, position: next, target: node });
         }
     }
     return {
         root,
+        headers: game.headers,
+        comments: game.comments,
         players: [game.headers.get('White'), game.headers.get('Black')],
         result: game.headers.get('Result') || '*',
     };

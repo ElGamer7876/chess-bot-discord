@@ -40,4 +40,4 @@ export function reviewPosition(history, ply, variant) {
 }
 
 export { Chessground };
-export { importPosition, MAX_POSITION_FILE } from './import-position.mjs';
+export { importPosition, playReviewMove, newReview, exportReview, MAX_POSITION_FILE } from './import-position.mjs';

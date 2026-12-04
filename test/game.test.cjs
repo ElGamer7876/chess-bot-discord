@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { newGame, timeControl, play, position, expire, snapshot } = require('../server/game.mjs');
-const { importPosition, MAX_POSITION_FILE } = require('../activity/import-position.mjs');
+const { importPosition, playReviewMove, newReview, exportReview, MAX_POSITION_FILE } = require('../activity/import-position.mjs');
 const { ratingChange } = require('../server/elo.cjs');
 
 test('Elo is more responsive during the first rated games in each category', () => {
@@ -53,6 +53,33 @@ test('local review respects a PGN starting FEN and rejects illegal input', () =>
     assert.throws(() => importPosition('1. e5 *', 'pgn'), /Illegal move e5/);
     assert.throws(() => importPosition('8/8/8/8/8/8/8/8 w - - 0 1', 'fen'), /legal chess position/);
     assert.throws(() => importPosition('x'.repeat(MAX_POSITION_FILE + 1), 'pgn'), /128 KB/);
+});
+
+test('analysis adds independent variations and exports them with the original annotations', () => {
+    const review = importPosition('[White "Ana"]\n\n1. e4 { Main line } e5 *', 'pgn');
+    assert.equal(playReviewMove(review.root, 'e2e4'), review.root.children[0]);
+    const alternative = playReviewMove(review.root, 'c4');
+    assert.equal(playReviewMove(alternative, 'e7e5').san, 'e5');
+    assert.throws(() => playReviewMove(alternative, 'e2e4'), /illegal/);
+    const exported = exportReview(review);
+    assert.match(exported, /Main line/);
+    assert.match(exported, /White "Ana"/);
+    const restored = importPosition(exported, 'pgn');
+    assert.deepEqual(restored.root.children.map(child => child.san), ['e4', 'c4']);
+    assert.equal(restored.root.children[1].children[0].san, 'e5');
+    assert.equal(importPosition(exportReview(newReview()), 'pgn').root.fen, newReview().root.fen);
+});
+
+test('analysis plays castling and promotion and retains Giveaway rules', () => {
+    const castle = importPosition('r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1', 'fen').root;
+    assert.deepEqual(playReviewMove(castle, 'e1g1').lastMove, ['e1', 'g1']);
+    const promotion = importPosition('4k3/P7/8/8/8/8/8/4K3 w - - 0 1', 'fen').root;
+    assert.match(playReviewMove(promotion, 'a7a8n').fen, /^N3k3/);
+    const giveaway = importPosition('[Variant "Antichess"]\n\n1. e4 d5 *', 'pgn');
+    const current = giveaway.root.children[0].children[0];
+    assert.throws(() => playReviewMove(current, 'Nf3'), /illegal/);
+    assert.equal(playReviewMove(current, 'exd5').san, 'exd5');
+    assert.equal(importPosition(exportReview(giveaway), 'pgn').root.rules, 'antichess');
 });
 
 test('presets and custom clocks use the same time categories', () => {
