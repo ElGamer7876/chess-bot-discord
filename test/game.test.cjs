@@ -104,6 +104,52 @@ test('Duck Chess permits walking into attack and ends at king capture or no lega
     assert.equal(attacked.dests(0).has(1), true);
 });
 
+test('No Castling removes all imported rights while preserving normal king moves and PGN rules', () => {
+    const game = match();
+    game.state.variant = 'nocastling';
+    game.state.startFen = 'r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1';
+    play(game, '2', 'accept', null, 1000);
+    assert.throws(() => play(game, '1', 'move', 'O-O', 1100), /illegal/);
+    assert.throws(() => play(game, '1', 'move', 'e1c1', 1100), /illegal/);
+    play(game, '1', 'move', 'e1f1', 1200);
+    const gameView = snapshot(game, 1200);
+    const { root } = importPosition(gameView.pgn, 'pgn');
+    assert.equal(root.rules, 'nocastling');
+    assert.equal(root.fen.split(' ')[2], '-');
+    assert.equal(root.children[0].fen, gameView.fen);
+});
+
+test('Torpedo tracks midfield en passant through live play, replay and PGN analysis', () => {
+    const game = match();
+    game.state.variant = 'torpedo';
+    game.state.startFen = 'k7/8/3p4/8/4P3/8/8/4K3 w - - 0 1';
+    play(game, '2', 'accept', null, 1000);
+    play(game, '1', 'move', 'e4e6', 1100);
+    const midfield = snapshot(game, 1100);
+    assert.equal(midfield.fen.split(' ')[3], 'e5');
+    const { root } = importPosition(midfield.pgn, 'pgn');
+    assert.equal(playReviewMove(root.children[0], 'd6e5').fen.split(' ')[0], 'k7/8/8/4p3/8/8/8/4K3');
+    play(game, '2', 'move', 'dxe5', 1200);
+    assert.equal(snapshot(game, 1200).history[1], 'dxe5');
+    const blocked = variantPosition('torpedo', 'k7/8/8/4n3/4P3/8/8/4K3 w - - 0 1');
+    assert.equal(blocked.isLegal({from: 28, to: 44}), false);
+});
+
+test('Sideways Pawns preserves lateral notation and forbids leaving a king exposed', () => {
+    const game = match();
+    game.state.variant = 'sideways';
+    game.state.startFen = 'k3r3/8/8/8/3PP3/8/8/4K3 w - - 0 1';
+    play(game, '2', 'accept', null, 1000);
+    assert.throws(() => play(game, '1', 'move', 'e4f4', 1100), /illegal/);
+    assert.throws(() => play(game, '1', 'move', 'd4e4', 1100), /illegal/);
+    play(game, '1', 'move', 'd4c4', 1200);
+    const gameView = snapshot(game, 1200);
+    assert.deepEqual(gameView.history, ['d4-c4']);
+    const review = importPosition(gameView.pgn, 'pgn');
+    assert.equal(review.root.children[0].fen, gameView.fen);
+    assert.equal(importPosition(exportReview(review), 'pgn').root.children[0].san, 'd4-c4');
+});
+
 test('Crazyhouse tracks captured pieces and replays a legal drop', () => {
     const game = match();
     game.state.variant = 'crazyhouse';

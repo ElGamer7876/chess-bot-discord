@@ -1,10 +1,8 @@
 import { Chess, normalizeMove } from 'chessops/chess';
 import { makeFen, parseFen } from 'chessops/fen';
-import { ChildNode, Node, PgnParser, makePgn, makeVariant, startingPosition } from 'chessops/pgn';
-import { makeSanAndPlay, parseSan } from 'chessops/san';
-import { makeSquare, parseUci } from 'chessops/util';
-import { setupPosition } from 'chessops/variant';
-import { moveSquares } from '../server/variant-rules.mjs';
+import { ChildNode, Node, PgnParser, makePgn, startingPosition } from 'chessops/pgn';
+import { makeSquare } from 'chessops/util';
+import { customPgnVariant, moveSquares, parseVariantMove, pgnVariant, recordVariantMove, variantPosition } from '../server/variant-rules.mjs';
 import { DuckPosition, playDuckTurn } from '../server/duck-rules.mjs';
 import { variants } from '../public/variants.mjs';
 
@@ -20,7 +18,7 @@ function positionNode(chess) {
 
 function followMove(chess, move, annotations) {
     const lastMove = moveSquares(chess, move);
-    const san = makeSanAndPlay(chess, normalizeMove(chess, move));
+    const san = recordVariantMove(chess, normalizeMove(chess, move));
     return { ...positionNode(chess), san, lastMove, annotations };
 }
 
@@ -36,8 +34,9 @@ export function playReviewMove(current, notation) {
     if (current.rules === 'duck') {
         ({ node } = followDuckTurn(DuckPosition.from(current.fen, current.duck), input));
     } else {
-        const chess = setupPosition(current.rules, parseFen(current.fen).unwrap()).unwrap();
-        const move = parseUci(input.toLowerCase()) || parseSan(chess, input);
+        const variant = Object.keys(variants).find(key => variants[key].rules === current.rules);
+        const chess = variantPosition(variant, current.fen);
+        const move = parseVariantMove(chess, input);
         if (!move || !chess.isLegal(move)) throw new Error('That move is illegal in this position.');
         node = followMove(chess, move);
     }
@@ -58,7 +57,7 @@ export function exportReview(review) {
         headers.set('FEN', root.fen);
         headers.set('SetUp', '1');
     }
-    const variant = root.rules === 'duck' ? 'Duck' : makeVariant(root.rules);
+    const variant = pgnVariant(root.rules, root.rules);
     if (variant) headers.set('Variant', variant);
     const moves = new Node();
     const pending = [[root, moves]];
@@ -96,8 +95,9 @@ function importPgn(text) {
     if (games.length !== 1) throw new Error(games.length ? 'Import one PGN game at a time.' : 'Enter a PGN game.');
     const game = games[0];
     if (!game.moves.children.length && !game.headers.has('FEN')) throw new Error('The PGN has no playable moves or starting position.');
-    const duckGame = /^duck(?: chess)?$/i.test(game.headers.get('Variant') || '');
-    const chess = duckGame ? DuckPosition.from(game.headers.get('FEN')) :
+    const customVariant = customPgnVariant(game.headers.get('Variant') || '');
+    const duckGame = customVariant === 'duck';
+    const chess = customVariant ? variantPosition(customVariant, game.headers.get('FEN')) :
         startingPosition(game.headers).unwrap(undefined, () => { throw new Error('The PGN has an invalid starting position or variant.'); });
     if (!Object.values(variants).some(variant => variant.rules === chess.rules)) throw new Error('This PGN variant is not supported.');
     const root = positionNode(chess);
@@ -114,8 +114,8 @@ function importPgn(text) {
                 ({ next, node } = followDuckTurn(position, child.data.san + (duck ? '@' + duck : ''), child.data));
             } else {
                 next = position.clone();
-                const move = parseSan(next, child.data.san);
-                if (!move) throw new Error('Illegal move ' + child.data.san + ' at move ' + next.fullmoves + '.');
+                const move = parseVariantMove(next, child.data.san);
+                if (!move || !next.isLegal(move)) throw new Error('Illegal move ' + child.data.san + ' at move ' + next.fullmoves + '.');
                 node = followMove(next, move, child.data);
             }
             target.children.push(node);

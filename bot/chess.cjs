@@ -15,7 +15,7 @@ const colorOption = option => option.setName('color').setDescription('Your color
 const variantNames = {
     standard: 'Standard', chess960: 'Chess960', crazyhouse: 'Crazyhouse', kingofthehill: 'King of the Hill',
     '3check': 'Three-Check', giveaway: 'Giveaway (Antichess)', atomic: 'Atomic', horde: 'Horde', racingkings: 'Racing Kings',
-    duck: 'Duck Chess',
+    duck: 'Duck Chess', nocastling: 'No Castling', torpedo: 'Torpedo', sideways: 'Sideways Pawns',
 };
 const variantOption = option => option.setName('variant').setDescription('Choose a chess variant')
     .addChoices(...Object.entries(variantNames).map(([value, name]) => ({ name, value })));

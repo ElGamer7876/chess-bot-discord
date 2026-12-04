@@ -1,10 +1,9 @@
 import { Chessground } from '@lichess-org/chessground';
 import { chessgroundDests } from 'chessops/compat';
 import { makeFen } from 'chessops/fen';
-import { parseSan } from 'chessops/san';
 import { makeSquare } from 'chessops/util';
 import { playDuckTurn, prepareDuckMove } from '../server/duck-rules.mjs';
-import { moveSquares, variantPosition } from '../server/variant-rules.mjs';
+import { moveSquares, parseVariantMove, variantPosition } from '../server/variant-rules.mjs';
 import '@lichess-org/chessground/assets/chessground.base.css';
 import '@lichess-org/chessground/assets/chessground.brown.css';
 import '@lichess-org/chessground/assets/chessground.cburnett.css';
@@ -50,7 +49,7 @@ export function reviewPosition(history, ply, variant, startFen) {
             chess = turn.next;
             continue;
         }
-        const move = parseSan(chess, san);
+        const move = parseVariantMove(chess, san);
         if (!move) throw new Error('Invalid move history.');
         lastMove = moveSquares(chess, move);
         chess.play(move);

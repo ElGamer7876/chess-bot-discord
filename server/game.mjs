@@ -1,9 +1,8 @@
 import { normalizeMove } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
-import { defaultGame, extend, makePgn, makeVariant } from 'chessops/pgn';
-import { makeSanAndPlay, parseSan } from 'chessops/san';
-import { makeSquare, opposite, parseUci } from 'chessops/util';
-import { moveSquares, variantPosition } from './variant-rules.mjs';
+import { defaultGame, extend, makePgn } from 'chessops/pgn';
+import { makeSquare, opposite } from 'chessops/util';
+import { moveSquares, parseVariantMove, pgnVariant, recordVariantMove, variantPosition } from './variant-rules.mjs';
 import { playDuckTurn } from './duck-rules.mjs';
 
 const legacyReasons = {
@@ -83,7 +82,7 @@ function position(state) {
             recordPosition(chess, repetitions);
             continue;
         }
-        const move = parseSan(chess, san);
+        const move = parseVariantMove(chess, san);
         if (!move) throw new Error('Could not reconstruct a saved move.');
         lastMove = moveSquares(chess, move);
         chess.play(move);
@@ -219,9 +218,9 @@ function play(game, uid, operation, move, now) {
             throw new GameError(error.message);
         }
     } else {
-        const candidate = parseUci(notation.toLowerCase()) || parseSan(chess, notation);
+        const candidate = parseVariantMove(chess, notation);
         if (!candidate || !chess.isLegal(candidate)) throw new GameError('That move is illegal in this position.');
-        san = makeSanAndPlay(chess, normalizeMove(chess, candidate));
+        san = recordVariantMove(chess, normalizeMove(chess, candidate));
     }
     if (state.moveTimes) state.moveTimes.push(Math.max(0, now - state.startedAt));
     state.history.push(san);
@@ -249,7 +248,7 @@ function snapshot(game, now, current = position(game.state)) {
     const { chess } = current;
     const pgn = defaultGame();
     const headers = { White: game.white_name, Black: game.black_name, Result: state.result || '*' };
-    const variant = { chess960: 'Chess960', duck: 'Duck' }[state.variant] || makeVariant(chess.rules);
+    const variant = pgnVariant(state.variant, chess.rules);
     if (variant) headers.Variant = variant;
     if (state.startFen) {
         headers.SetUp = '1';

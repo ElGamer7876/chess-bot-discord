@@ -1,4 +1,4 @@
-import { variants } from '/variants.mjs';
+import { variants } from '/variants.mjs?v=2';
 
 const byId = id => document.getElementById(id);
 
