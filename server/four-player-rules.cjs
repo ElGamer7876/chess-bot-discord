@@ -30,14 +30,14 @@ function playerRank(color, index) {
     return [y, x, size - 1 - y, size - 1 - x][color];
 }
 
-const ally = (a, b) => a % 2 === b % 2;
+const ally = (position, a, b) => a === b || (position.mode !== 'ffa' && a % 2 === b % 2);
 const squareName = index => files[index % size] + (Math.floor(index / size) + 1);
 function parseSquare(value) {
     if (typeof value !== 'string' || !/^[a-n](?:[1-9]|1[0-4])$/.test(value)) return -1;
     return square(files.indexOf(value[0]), Number(value.slice(1)) - 1);
 }
 
-function newPosition() {
+function newPosition(mode = 'teams') {
     const board = Array(size * size).fill(null);
     for (const [color] of colors.entries()) {
         for (const [file, role] of [...backRank].entries()) {
@@ -45,7 +45,8 @@ function newPosition() {
             board[homeSquare(color, file, 1)] = { color, role: 'p' };
         }
     }
-    return { board, turn: 0, castles: [3, 3, 3, 3], enPassant: [], halfmoves: 0 };
+    return { board, turn: 0, castles: [3, 3, 3, 3], enPassant: [], halfmoves: 0,
+        ...(mode === 'ffa' && { mode, eliminated: [], resigned: [] }) };
 }
 
 function* pieceMoves(position, from, attacks = false) {
@@ -58,10 +59,10 @@ function* pieceMoves(position, from, attacks = false) {
             const to = step(from, dx + dy * side, dy + dx * side);
             if (to < 0) continue;
             const target = board[to];
-            if (attacks || target && !ally(color, target.color) && target.role !== 'k') yield { from, to };
+            if (attacks || target && !ally(position, color, target.color) && (target.role !== 'k' || target.dead)) yield { from, to };
             if (attacks || target) continue;
             const passant = position.enPassant.find(item => item.to === to &&
-                board[item.pawn]?.role === 'p' && board[item.pawn].color === item.color && !ally(color, item.color));
+                board[item.pawn]?.role === 'p' && board[item.pawn].color === item.color && !ally(position, color, item.color));
             if (passant) yield { from, to, capture: passant.pawn };
         }
         if (attacks) return;
@@ -77,19 +78,49 @@ function* pieceMoves(position, from, attacks = false) {
     for (const [dx, dy] of directions) {
         for (let to = step(from, dx, dy); to >= 0; to = step(to, dx, dy)) {
             const target = board[to];
-            if (attacks || !target || !ally(color, target.color) && target.role !== 'k') yield { from, to };
+            if (attacks || !target || !ally(position, color, target.color) && (target.role !== 'k' || target.dead)) yield { from, to };
             if (target || !sliding) break;
         }
     }
 }
 
-function inCheck(position, color) {
+function checkingPieces(position, color) {
     const king = position.board.findIndex(piece => piece?.color === color && piece.role === 'k');
-    return position.board.some((piece, from) => {
-        if (!piece || ally(color, piece.color)) return false;
-        for (const move of pieceMoves(position, from, true)) if (move.to === king) return true;
-        return false;
-    });
+    const attackers = [];
+    if (king < 0) return attackers;
+    for (const [from, piece] of position.board.entries()) {
+        if (!piece || piece.dead || ally(position, color, piece.color)) continue;
+        for (const move of pieceMoves(position, from, true)) {
+            if (move.to === king) {
+                attackers.push(piece);
+                break;
+            }
+        }
+    }
+    return attackers;
+}
+
+const inCheck = (position, color) => checkingPieces(position, color).length > 0;
+
+function nextTurn(position, color) {
+    for (let distance = 1; distance <= colors.length; distance++) {
+        const next = (color + distance) % colors.length;
+        if (!position.eliminated?.includes(next)) return next;
+    }
+    return color;
+}
+
+function retireArmy(position, color, keepKing) {
+    const board = position.board.map(piece => piece?.color === color && !(keepKing && piece.role === 'k') ?
+        { ...piece, dead: true } : piece);
+    const castles = position.castles.slice();
+    castles[color] = 0;
+    return {
+        ...position, board, castles,
+        enPassant: position.enPassant.filter(item => item.color !== color),
+        resigned: keepKing ? [...position.resigned, color] : position.resigned,
+        eliminated: keepKing ? position.eliminated : [...position.eliminated, color],
+    };
 }
 
 function* castleMoves(position, from) {
@@ -113,7 +144,7 @@ function applyMove(position, move) {
     const piece = board[from];
     const target = board[capture];
     const { color, role } = piece;
-    const turn = (color + 1) % colors.length;
+    const turn = nextTurn(position, color);
     const castles = position.castles.slice();
     if (role === 'k') castles[color] = 0;
     for (const [index] of colors.entries()) {
@@ -121,14 +152,14 @@ function applyMove(position, move) {
         if (from === homeSquare(index, 7) || capture === homeSquare(index, 7)) castles[index] &= ~2;
     }
     board[capture] = board[from] = null;
-    board[to] = promotion ? { color, role: promotion } : piece;
+    board[to] = promotion ? { color, role: promotion, ...(position.mode === 'ffa' && { promoted: true }) } : piece;
     if (rook !== undefined) {
         board[rookTo] = board[rook];
         board[rook] = null;
     }
     const enPassant = position.enPassant.filter(item => item.color !== turn && item.pawn !== from && item.pawn !== capture);
     if (passed !== undefined) enPassant.push({ color, pawn: to, to: passed });
-    return { board, turn, castles, enPassant, halfmoves: target || role === 'p' ? 0 : position.halfmoves + 1 };
+    return { ...position, board, turn, castles, enPassant, halfmoves: target || role === 'p' ? 0 : position.halfmoves + 1 };
 }
 
 function* legalMoves(position, onlyFrom) {
@@ -136,12 +167,12 @@ function* legalMoves(position, onlyFrom) {
     const squares = onlyFrom === undefined ? board.keys() : [onlyFrom];
     for (const from of squares) {
         const piece = board[from];
-        if (piece?.color !== turn) continue;
+        if (piece?.color !== turn || piece.dead) continue;
         const moves = [...pieceMoves(position, from)];
         if (piece.role === 'k') moves.push(...castleMoves(position, from));
         for (const move of moves) {
             if (inCheck(applyMove(position, move), turn)) continue;
-            if (piece.role === 'p' && playerRank(turn, move.to) === 10) {
+            if (piece.role === 'p' && playerRank(turn, move.to) === (position.mode === 'ffa' ? 7 : 10)) {
                 for (const promotion of promotions) yield { ...move, promotion };
             } else yield move;
         }
@@ -150,8 +181,10 @@ function* legalMoves(position, onlyFrom) {
 
 function repetitionKey(position) {
     const { board, turn, castles, enPassant } = position;
-    return board.map(piece => piece ? piece.color + piece.role : '.').join('') +
-        '|' + turn + '|' + castles.join('') + '|' + enPassant.map(item => item.color + ':' + item.to).join(',');
+    const retired = position.mode === 'ffa' ? '|' + position.eliminated.join('') + '|' + position.resigned.join('') : '';
+    return board.map(piece => piece ? piece.color + piece.role + (piece.dead ? 'x' : piece.promoted ? 'p' : '') : '.').join('') +
+        '|' + turn + '|' + castles.join('') + '|' + enPassant.map(item => item.color + ':' + item.to).join(',') + retired;
 }
 
-module.exports = { colors, square, squareName, parseSquare, newPosition, inCheck, legalMoves, applyMove, repetitionKey };
+module.exports = { colors, square, squareName, parseSquare, newPosition, inCheck, legalMoves, applyMove, repetitionKey,
+    checkingPieces, nextTurn, retireArmy };

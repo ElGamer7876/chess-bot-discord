@@ -7,9 +7,9 @@
     <title>Chess on Discord</title>
     <link rel="icon" type="image/png" href="/assets/chess-icon.png">
     <script src="/theme.js?v=3"></script>
-    <link rel="stylesheet" href="/styles.css?v=15">
+    <link rel="stylesheet" href="/styles.css?v=16">
     <link rel="stylesheet" href="/generated/board.css">
-    <script type="module" src="/app.js?v=27"></script>
+    <script type="module" src="/app.js?v=28"></script>
 </head>
 <body>
     <header class="top" id="top">
@@ -423,6 +423,8 @@
                 <h1 id="four-player-heading">4 Player Chess</h1>
                 <p id="four-player-status" role="status"></p>
                 <form id="four-player-create" hidden>
+                    <label for="four-player-rules">Rules</label>
+                    <select id="four-player-rules"><option value="teams">Teams</option><option value="ffa">Free-for-All</option></select>
                     <label for="four-player-control">Time control</label>
                     <select id="four-player-control"><option>3+2</option><option selected>5+2</option><option>10+5</option></select>
                     <label for="four-player-mode">Game type</label>
@@ -430,7 +432,7 @@
                     <label for="four-player-visibility">Invited room visibility</label>
                     <select id="four-player-visibility"><option value="private">Private</option><option value="public">Public</option></select>
                     <button type="submit" value="quick">Play</button>
-                    <button type="submit" value="create">Create team game</button>
+                    <button type="submit" value="create">Create room</button>
                 </form>
                 <div id="four-player-public" hidden>
                     <h2>Public rooms</h2>
@@ -451,6 +453,9 @@
                 <details><summary>Team rules</summary>
                     <p>Red and Yellow play against Blue and Green. Turns go clockwise starting with Red. The first team to checkmate an opponent on that opponent’s turn wins. Stalemate is a draw. Pawns promote on their 11th rank.</p>
                     <p>Each player has 30 seconds for their opening move. The match clocks start after all four opening moves.</p>
+                </details>
+                <details><summary>Free-for-All rules</summary>
+                    <p>Play for points against three opponents. Pawns promote on their eighth rank. Capturing pieces and checking multiple kings can score points. Checkmate and stalemate eliminate a player. Eliminated pieces turn gray and are worth zero points.</p>
                 </details>
                 <p id="four-player-error" role="alert"></p>
             </section>

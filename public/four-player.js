@@ -1,5 +1,7 @@
 const colors = ['Red', 'Blue', 'Yellow', 'Green'];
 const sides = ['Red and Yellow', 'Blue and Green'];
+const modeName = mode => mode === 'ffa' ? 'Free-for-All' : 'Teams';
+const points = value => value.toLocaleString('en', { maximumFractionDigits: 1 });
 const roles = { k: ['♚', 'king'], q: ['♛', 'queen'], r: ['♜', 'rook'], b: ['♝', 'bishop'], n: ['♞', 'knight'], p: ['♟', 'pawn'] };
 const files = 'abcdefghijklmn';
 const byId = name => document.getElementById('four-player-' + name);
@@ -112,12 +114,16 @@ export function createFourPlayer({ api, navigate, signedIn, embedded }) {
         const active = state?.status === 'active';
         const joined = state?.seat >= 0;
         const occupied = state?.seats.filter(Boolean).length;
-        let status = 'Teams · Find players or invite three friends.';
+        const ffa = state?.mode === 'ffa';
+        const out = state?.eliminated?.includes(state.seat) || state?.resigned?.includes(state.seat);
+        let status = 'Find players or invite three friends.';
         if (!state && room) status = 'Loading room…';
-        if (waiting) status = occupied + ' of 4 players ready · ' + state.control + ' · ' + (state.rated ? 'Rated' : 'Casual');
+        if (waiting) status = modeName(state.mode) + ' · ' + occupied + ' of 4 players ready · ' + state.control + ' · ' +
+            (state.rated ? 'Rated' : 'Casual');
         if (active) status = 'Your turn' + (state.checked === state.turn ? ' · In check' : '');
         if (active && state.turn !== state.seat) status = colors[state.turn] + ' to move' + (state.checked === state.turn ? ' · In check' : '');
-        if (state?.status === 'finished') status = (state.winner == null ? 'Draw' : sides[state.winner] + ' win') + ' · ' + state.reason;
+        if (state?.status === 'finished') status = (state.winner == null ? 'Draw' :
+            (ffa ? colors[state.winner] + ' wins' : sides[state.winner] + ' win')) + ' · ' + state.reason;
         if (state?.status === 'cancelled') status = 'Game cancelled · ' + state.reason;
         byId('status').textContent = status;
         byId('create').hidden = !!room || !authenticated;
@@ -130,11 +136,11 @@ export function createFourPlayer({ api, navigate, signedIn, embedded }) {
         byId('join').hidden = !waiting || !authenticated || joined || state.quick;
         byId('leave').hidden = !waiting || !joined;
         byId('leave').textContent = state?.host ? 'Close room' : 'Leave room';
-        byId('resign').hidden = !active || !joined;
+        byId('resign').hidden = !active || !joined || out;
         byId('seats').hidden = !state;
         byId('promotion').hidden = !promotion || !active;
         byId('history').hidden = !state?.board;
-        byId('chat').hidden = !active || !joined;
+        byId('chat').hidden = !active || !joined || ffa;
         board.hidden = !state?.board;
         for (const button of document.querySelectorAll('.four-player-controls button:not(#four-player-copy), #four-player-promotion button, #four-player-chat button')) {
             button.disabled = busy;
@@ -143,13 +149,19 @@ export function createFourPlayer({ api, navigate, signedIn, embedded }) {
         for (const [index, seat] of seats.entries()) {
             seat.name.textContent = state.seats[index]?.name || 'Open seat';
             if (index === state.seat) seat.name.textContent += ' (you)';
+            if (ffa && state.seats[index]) {
+                seat.name.textContent += ' · ' + points(state.points[index]) + ' pts';
+                if (state.eliminated.includes(index)) seat.name.textContent += ' · Eliminated';
+                else if (state.resigned.includes(index)) seat.name.textContent += ' · Forfeited';
+            }
             const rating = state.ratings?.[index];
             if (rating) seat.name.textContent += ' · ' + rating.before + ' → ' + rating.after;
+            else if (state.rated && state.seats[index]?.elo != null) seat.name.textContent += ' · ' + state.seats[index].elo + ' Elo';
             seat.row.dataset.running = String(active && state.turn === index);
         }
         renderClocks();
         if (!state.board) return;
-        const boardKey = [state.ply, state.status, state.seat, selected].join('|');
+        const boardKey = [state.ply, state.status, state.seat, selected, state.eliminated, state.resigned].join('|');
         if (boardKey !== painted) {
             painted = boardKey;
             for (const { x, y, node } of cells) {
@@ -158,10 +170,12 @@ export function createFourPlayer({ api, navigate, signedIn, embedded }) {
                 const piece = state.board[row * 14 + column];
                 node.dataset.square = square;
                 node.dataset.color = piece?.color ?? '';
+                node.toggleAttribute('data-dead', piece?.dead === true);
                 node.dataset.target = String(!!(selected && state.moves[selected]?.[square]));
                 node.dataset.last = String([state.lastMove?.from, state.lastMove?.to].includes(square));
                 node.setAttribute('aria-pressed', String(selected === square));
-                node.setAttribute('aria-label', square + (piece ? ', ' + colors[piece.color] + ' ' + roles[piece.role][1] : ''));
+                node.setAttribute('aria-label', square + (piece ?
+                    ', ' + colors[piece.color] + ' ' + roles[piece.role][1] + (piece.dead ? ', eliminated' : '') : ''));
                 node.textContent = piece ? roles[piece.role][0] : '';
             }
         }
@@ -199,7 +213,8 @@ export function createFourPlayer({ api, navigate, signedIn, embedded }) {
                 const item = document.createElement('li');
                 const link = document.createElement('a');
                 link.href = '/four-player/' + room.code;
-                link.textContent = room.control + ' · ' + (room.rated ? 'Rated' : 'Casual') + ' · ' + room.occupied + '/4';
+                link.textContent = modeName(room.mode) + ' · ' + room.control + ' · ' +
+                    (room.rated ? 'Rated' : 'Casual') + ' · ' + room.occupied + '/4';
                 item.append(link);
                 return item;
             }));
@@ -257,12 +272,14 @@ export function createFourPlayer({ api, navigate, signedIn, embedded }) {
     byId('create').addEventListener('submit', event => {
         event.preventDefault();
         void action({ control: byId('control').value, rated: byId('mode').value === 'rated',
-            visibility: byId('visibility').value }, event.submitter?.value === 'quick');
+            visibility: byId('visibility').value, mode: byId('rules').value }, event.submitter?.value === 'quick');
     });
     byId('join').addEventListener('click', () => action({ operation: 'join' }));
     byId('leave').addEventListener('click', () => action({ operation: 'leave' }));
     byId('resign').addEventListener('click', () => {
-        if (window.confirm('Resign for your team?')) void action({ operation: 'resign' });
+        if (window.confirm(state?.mode === 'ffa' ? 'Resign from this game?' : 'Resign for your team?')) {
+            void action({ operation: 'resign' });
+        }
     });
     byId('copy').addEventListener('click', async () => {
         const input = byId('link');

@@ -23,7 +23,9 @@ const roomOption = command => command.addStringOption(option => option.setName('
     .setDescription('Room code or invitation link').setRequired(true).setMaxLength(160));
 const teamClock = option => option.setName('clock').setDescription('Time per seat')
     .addChoices(...['3+2', '5+2', '10+5'].map(value => ({ name: value, value })));
-const teamRated = option => option.setName('rated').setDescription('Update team chess Elo after the game');
+const teamRated = option => option.setName('rated').setDescription('Update your rating in this mode');
+const fourMode = option => option.setName('mode').setDescription('Choose the four-player rules')
+    .addChoices({ name: 'Teams', value: 'teams' }, { name: 'Free-for-All', value: 'ffa' });
 const data = new SlashCommandBuilder()
     .setName('chess')
     .setDescription('Play and view chess games')
@@ -47,16 +49,16 @@ const data = new SlashCommandBuilder()
     .addSubcommand(command => command.setName('puzzles').setDescription('Open a new chess puzzle on the web or in the Activity'))
     .addSubcommand(command => command.setName('username').setDescription('Choose your required chess username')
         .addStringOption(option => option.setName('name').setDescription('3–24 letters, digits or underscores').setRequired(true).setMinLength(3).setMaxLength(24)))
-    .addSubcommandGroup(group => group.setName('fourplayer').setDescription('Play four-player team chess')
-        .addSubcommand(command => command.setName('create').setDescription('Invite three players to a team game')
-            .addStringOption(teamClock).addBooleanOption(teamRated)
+    .addSubcommandGroup(group => group.setName('fourplayer').setDescription('Play four-player chess')
+        .addSubcommand(command => command.setName('create').setDescription('Invite three players to a four-player game')
+            .addStringOption(teamClock).addStringOption(fourMode).addBooleanOption(teamRated)
             .addBooleanOption(option => option.setName('listed').setDescription('List this room in the public lobby')))
         .addSubcommand(command => command.setName('play').setDescription('Find three other players without a room host')
-            .addStringOption(teamClock).addBooleanOption(teamRated))
+            .addStringOption(teamClock).addStringOption(fourMode).addBooleanOption(teamRated))
         .addSubcommand(command => roomOption(command.setName('join').setDescription('Take an open seat')))
         .addSubcommand(command => roomOption(command.setName('position').setDescription('View the board, turn and clocks')))
         .addSubcommand(command => roomOption(command.setName('leave').setDescription('Leave a waiting room')))
-        .addSubcommand(command => roomOption(command.setName('resign').setDescription('Resign for your team')))
+        .addSubcommand(command => roomOption(command.setName('resign').setDescription('Resign from the game')))
         .addSubcommand(command => roomOption(command.setName('move').setDescription('Move a piece using two squares'))
             .addStringOption(option => option.setName('from').setDescription('Starting square, e.g. d2').setRequired(true).setMaxLength(3))
             .addStringOption(option => option.setName('to').setDescription('Destination square, e.g. d4').setRequired(true).setMaxLength(3))
@@ -133,21 +135,28 @@ function fourRoomCode(input) {
 }
 
 function renderFourRoom(room) {
+    const ffa = room.mode === 'ffa';
     const link = new ButtonBuilder().setLabel('Open board').setStyle(ButtonStyle.Link)
         .setURL(new URL('/four-player/' + room.code, site).href);
     const buttons = new ActionRowBuilder().addComponents(link);
-    if (room.status === 'waiting' && !room.quick) buttons.addComponents(new ButtonBuilder().setLabel('Join team game')
+    if (room.status === 'waiting' && !room.quick) buttons.addComponents(new ButtonBuilder().setLabel('Join game')
         .setStyle(ButtonStyle.Success).setCustomId('chess:room_join:' + room.code));
     const status = room.status === 'active' ? fourColors[room.turn] + ' to move' + (room.checked === room.turn ? ' · In check' : '') :
         room.status === 'waiting' ? room.seats.filter(Boolean).length + ' of 4 players ready' :
         room.status === 'cancelled' ? 'Cancelled · ' + room.reason :
-        (room.winner == null ? 'Draw' : room.winner === 0 ? 'Red and Yellow win' : 'Blue and Green win') + ' · ' + room.reason;
+        (room.winner == null ? 'Draw' : ffa ? fourColors[room.winner] + ' wins' :
+            room.winner === 0 ? 'Red and Yellow win' : 'Blue and Green win') + ' · ' + room.reason;
     const seats = room.seats.map((seat, index) => {
         if (!seat) return fourColors[index] + ' · Open seat';
         const time = room.openingDeadline !== null && index === room.turn ? room.openingDeadline - room.serverTime : room.clocks[index];
-        return fourColors[index] + ' · ' + safeName(seat.name) + ' · ' + clock(Math.max(0, time));
+        const score = ffa ? ' · ' + room.points[index].toLocaleString('en', { maximumFractionDigits: 1 }) + ' pts' : '';
+        const change = room.ratings?.[index];
+        const elo = change ? ' · ' + change.before + ' → ' + change.after :
+            room.rated && seat.elo != null ? ' · ' + seat.elo + ' Elo' : '';
+        return fourColors[index] + ' · ' + safeName(seat.name) + ' · ' + clock(Math.max(0, time)) + score + elo;
     });
-    const lines = ['**4 Player Chess · Teams · ' + room.control + ' · ' + (room.rated ? 'Rated' : 'Casual') + '**', status, ...seats];
+    const lines = ['**4 Player Chess · ' + (ffa ? 'Free-for-All' : 'Teams') + ' · ' + room.control + ' · ' +
+        (room.rated ? 'Rated' : 'Casual') + '**', status, ...seats];
     if (room.lastMove) lines.push('Last move: ' + room.lastMove.from + '–' + room.lastMove.to);
     if (room.board) {
         const rows = Array.from({ length: 14 }, (_, row) => {
@@ -155,7 +164,7 @@ function renderFourRoom(room) {
             const squares = Array.from({ length: 14 }, (_, x) => {
                 if ((x < 3 || x > 10) && (y < 3 || y > 10)) return '  ';
                 const piece = room.board[y * 14 + x];
-                return piece ? fourColors[piece.color][0] + piece.role.toUpperCase() : '· ';
+                return piece ? (piece.dead ? 'x' : fourColors[piece.color][0]) + piece.role.toUpperCase() : '· ';
             });
             return String(y + 1).padStart(2) + ' ' + squares.join(' ');
         });
@@ -371,6 +380,7 @@ function setup(secret = configuredSecret()) {
                 if (command === 'create' || command === 'play') {
                     const room = await request('/api/bot/four-player', {
                         actor: player, control: interaction.options.getString('clock') ?? '5+2', quick: command === 'play',
+                        mode: interaction.options.getString('mode') ?? 'teams',
                         rated: interaction.options.getBoolean('rated') ?? false,
                         visibility: command === 'create' && interaction.options.getBoolean('listed') ? 'public' : 'private',
                     });

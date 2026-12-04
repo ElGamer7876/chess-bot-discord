@@ -3,11 +3,13 @@ const { db, transaction } = require('./store.cjs');
 const { GameError } = require('./game.mjs');
 const { ratingChange } = require('./elo.cjs');
 const { colors, squareName, parseSquare, newPosition, inCheck, legalMoves, applyMove, repetitionKey } = require('./four-player-rules.cjs');
+const { applyFfaMove, resolveFfaTurn, forfeitFfaSeat } = require('./four-player-ffa.cjs');
 
 const openingMs = 30_000;
 const roomLifetime = 24 * 60 * 60 * 1000;
 const quickLifetime = 10 * 60 * 1000;
 const controls = { '3+2': [3, 2], '5+2': [5, 2], '10+5': [10, 5] };
+const ratingPool = state => state.mode === 'ffa' ? 'ffa:' + state.control : state.control;
 
 function finish(state, winner, reason) {
     state.status = reason === 'opening timeout' || reason === 'opening resignation' ? 'cancelled' : 'finished';
@@ -24,10 +26,14 @@ function expire(state, now) {
     if (state.status !== 'active') return false;
     const { turn } = state.position;
     const elapsed = now - state.startedTurnAt;
-    if (state.history.length < 4 && elapsed >= openingMs) finish(state, null, 'opening timeout');
+    if (state.history.length < 4 && elapsed >= openingMs) {
+        if (state.mode === 'ffa') forfeitFfaSeat(state, turn, now, 'timeout');
+        else finish(state, null, 'opening timeout');
+    }
     else if (state.history.length >= 4 && elapsed >= state.clocks[turn]) {
         state.clocks[turn] = 0;
-        finish(state, 1 - turn % 2, 'timeout');
+        if (state.mode === 'ffa') forfeitFfaSeat(state, turn, now, 'timeout');
+        else finish(state, 1 - turn % 2, 'timeout');
     } else return false;
     return true;
 }
@@ -40,15 +46,17 @@ function startRoom(state, now) {
             [state.seats[last], state.seats[pick]] = [state.seats[pick], state.seats[last]];
         }
     }
-    state.position = newPosition();
+    state.position = newPosition(state.mode);
     state.repetitions[repetitionKey(state.position)] = 1;
     state.status = 'active';
     state.startedTurnAt = now;
 }
 
 async function recordRoomRatings(client, state) {
-    if (!state.rated || state.status !== 'finished' || state.ratings) return;
-    const args = [state.seats, state.control];
+    const penalty = state.penalizedSeat;
+    if (!state.rated || (state.status !== 'finished' && penalty === undefined) || state.ratings) return;
+    const ffa = state.mode === 'ffa';
+    const args = [state.seats, ratingPool(state)];
     await client.query(`INSERT INTO four_player_ratings (uid, control)
         SELECT uid, $2 FROM unnest($1::bigint[]) AS uid ORDER BY uid ON CONFLICT DO NOTHING`, args);
     const { rows } = await client.query(`SELECT uid, elo, played FROM four_player_ratings
@@ -56,13 +64,22 @@ async function recordRoomRatings(client, state) {
     const scores = state.seats.map(uid => rows.find(row => row.uid === uid));
     const teamElo = [(scores[0].elo + scores[2].elo) / 2, (scores[1].elo + scores[3].elo) / 2];
     state.ratings = scores.map(({ elo, played }, index) => {
+        if (penalty !== undefined && index !== penalty) return { before: elo, after: elo };
+        if (ffa) {
+            const opponents = scores.flatMap((opponent, seat) => seat === index ? [] : [{ ...opponent, points: state.points[seat] }]);
+            const rivalElo = opponents.reduce((sum, opponent) => sum + opponent.elo, 0) / opponents.length;
+            const result = penalty !== undefined ? 0 : opponents.reduce((sum, opponent) =>
+                sum + (state.points[index] === opponent.points ? 0.5 : Number(state.points[index] > opponent.points)), 0) / opponents.length;
+            return { before: elo, after: elo + ratingChange(elo, rivalElo, result, played) };
+        }
         const side = index % 2;
         const result = state.winner == null ? 0.5 : Number(side === state.winner);
         return { before: elo, after: elo + ratingChange(elo, teamElo[1 - side], result, played) };
     });
     for (const [index, uid] of state.seats.entries()) {
-        await client.query('UPDATE four_player_ratings SET elo = $3, played = played + 1 WHERE uid = $1 AND control = $2',
-            [uid, state.control, state.ratings[index].after]);
+        if (penalty !== undefined && index !== penalty) continue;
+        await client.query('UPDATE four_player_ratings SET elo = $3, played = played + $4 WHERE uid = $1 AND control = $2',
+            [uid, args[1], state.ratings[index].after, penalty === undefined ? 1 : 0]);
     }
 }
 
@@ -75,6 +92,11 @@ function makeMove(state, input, now) {
     if (!move) throw new GameError('That move is illegal.');
     const { turn } = position;
     if (state.history.length >= 4) state.clocks[turn] += state.increment * 1000 - (now - state.startedTurnAt);
+    if (state.mode === 'ffa') {
+        applyFfaMove(state, move);
+        resolveFfaTurn(state, now);
+        return;
+    }
     const next = state.position = applyMove(position, move);
     state.startedTurnAt = now;
     const record = { from: input.from, to: input.to, color: turn, promotion: move.promotion };
@@ -91,7 +113,7 @@ function makeMove(state, input, now) {
     else if (next.halfmoves >= 200) finish(state, null, '50-move rule');
 }
 
-function view(code, state, viewer, now, names) {
+function view(code, state, viewer, now, players) {
     const seat = viewer == null ? -1 : state.seats.indexOf(viewer);
     const { position, status, history } = state;
     const opening = status === 'active' && history.length < 4;
@@ -110,35 +132,42 @@ function view(code, state, viewer, now, names) {
     }
     const checked = position && status === 'active' && inCheck(position, turn) ? turn : null;
     return { code, status, seat, turn, checked, moves, clocks, control: state.control, winner: state.winner,
-        seats: state.seats.map(uid => uid ? { uid, name: names.get(uid) ?? 'Deleted player' } : null),
+        seats: state.seats.map(uid => uid ? (players.get(uid) || { uid, name: 'Deleted player' }) : null),
         board: position?.board, lastMove: history.at(-1), history: history.slice(-100), ply: history.length,
         host: 'owner' in state ? !!viewer && state.owner === viewer : seat === 0,
         rated: state.rated === true, public: state.visibility === 'public', quick: state.quick === true,
+        mode: state.mode || 'teams',
+        ...(state.mode === 'ffa' && { points: state.points, eliminated: position?.eliminated || [], resigned: position?.resigned || [] }),
         ratings: state.ratings || null, reason: state.reason, serverTime: now,
         openingDeadline: opening ? state.startedTurnAt + openingMs : null,
         chat: seat >= 0 ? state.chat.filter(message => message.color % 2 === seat % 2) : [],
     };
 }
 
-async function roomNames(client, seats) {
-    const { rows } = await client.query('SELECT uid, name FROM players WHERE uid = ANY($1::bigint[])', [seats.filter(Boolean)]);
-    return new Map(rows.map(({ uid, name }) => [uid, name]));
+async function roomPlayers(client, state) {
+    const { rows } = await client.query(`SELECT p.uid, p.name, COALESCE(r.elo, 1500) AS elo FROM players p
+        LEFT JOIN four_player_ratings r ON r.uid = p.uid AND r.control = $2 WHERE p.uid = ANY($1::bigint[])`,
+        [state.seats.filter(Boolean), ratingPool(state)]);
+    return new Map(rows.map(player => [player.uid, player]));
 }
 
 async function createFourPlayer(actor, input) {
     const state = roomState(actor, input);
     const code = randomBytes(16).toString('hex');
     await db.query('INSERT INTO four_player_rooms (code, state) VALUES ($1, $2)', [code, state]);
-    return view(code, state, actor.uid, state.createdAt, new Map([[actor.uid, actor.name]]));
+    return view(code, state, actor.uid, state.createdAt, await roomPlayers(db, state));
 }
 
 function roomState(actor, input, quick = false) {
     if (!Object.hasOwn(controls, input.control)) throw new GameError('Select a time control.');
     if (input.rated !== undefined && typeof input.rated !== 'boolean') throw new GameError('Choose rated or casual.');
     if (input.visibility !== undefined && !['public','private'].includes(input.visibility)) throw new GameError('Choose public or private.');
+    const mode = input.mode ?? 'teams';
+    if (!['teams', 'ffa'].includes(mode)) throw new GameError('Choose Teams or Free-for-All.');
     const [minutes, increment] = controls[input.control];
     return { control: input.control, status: 'waiting', createdAt: Date.now(), seats: [actor.uid, null, null, null],
-        owner: quick ? null : actor.uid, visibility: quick ? 'public' : input.visibility, rated: input.rated === true, quick,
+        owner: quick ? null : actor.uid, visibility: quick ? 'public' : input.visibility, rated: input.rated === true, quick, mode,
+        ...(mode === 'ffa' && { points: [0, 0, 0, 0] }),
         increment, clocks: Array(4).fill(minutes * 60_000), history: [], chat: [], repetitions: {} };
 }
 
@@ -147,7 +176,8 @@ async function listFourPlayer() {
         AND state->>'visibility' = 'public' AND NOT (state->>'quick' = 'true')
         AND (state->>'createdAt')::bigint > $1 ORDER BY (state->>'createdAt')::bigint DESC LIMIT 30`,
         [Date.now() - roomLifetime]);
-    return rows.map(({ code, state }) => ({ code, control: state.control, rated: state.rated === true, occupied: state.seats.filter(Boolean).length }));
+    return rows.map(({ code, state }) => ({ code, control: state.control, mode: state.mode || 'teams',
+        rated: state.rated === true, occupied: state.seats.filter(Boolean).length }));
 }
 
 async function matchFourPlayer(actor, input) {
@@ -157,10 +187,11 @@ async function matchFourPlayer(actor, input) {
         const now = Date.now();
         const { rows } = await client.query(`SELECT code, state FROM four_player_rooms
             WHERE state->>'quick' = 'true' AND state->>'control' = $1 AND (state->>'rated')::boolean = $2
+              AND COALESCE(state->>'mode', 'teams') = $5
               AND ((state->>'status' = 'waiting' AND (state->>'createdAt')::bigint > $3) OR
                 (state->>'status' = 'active' AND (state->'seats') ? $4))
             ORDER BY (state->'seats') ? $4 DESC, (state->>'createdAt')::bigint ASC LIMIT 1 FOR UPDATE`,
-            [candidate.control, candidate.rated, now - quickLifetime, actor.uid]);
+            [candidate.control, candidate.rated, now - quickLifetime, actor.uid, candidate.mode]);
         const existing = rows[0];
         const code = existing?.code || randomBytes(16).toString('hex');
         const state = existing?.state || candidate;
@@ -175,7 +206,7 @@ async function matchFourPlayer(actor, input) {
                 await client.query('UPDATE four_player_rooms SET state = $2 WHERE code = $1', [code, state]);
             }
         } else await client.query('INSERT INTO four_player_rooms (code, state) VALUES ($1, $2)', [code, state]);
-        return view(code, state, actor.uid, now, await roomNames(client, state.seats));
+        return view(code, state, actor.uid, now, await roomPlayers(client, state));
     });
 }
 
@@ -206,7 +237,7 @@ async function fourPlayerRoom(code, viewer, input) {
                         state.status = 'cancelled';
                         state.reason = 'host closed room';
                     } else state.seats[seat] = null;
-                } else if (input.operation === 'chat' && state.status === 'active') {
+                } else if (input.operation === 'chat' && state.status === 'active' && state.mode !== 'ffa') {
                     const message = typeof input.message === 'string' ? input.message.trim() : '';
                     if (!message || message.length > 300) throw new GameError('Enter up to 300 characters.');
                     if (state.chat.some(item => item.color === seat && now - item.at < 1200)) throw new GameError('Wait a moment between messages.', 429);
@@ -215,7 +246,12 @@ async function fourPlayerRoom(code, viewer, input) {
                 } else {
                     if (state.status !== 'active') throw new GameError('This game is not active.', 409);
                     if (input.operation === 'resign') {
-                        if (state.history.length < 4) finish(state, null, 'opening resignation');
+                        if (state.mode === 'ffa') {
+                            if (state.position.eliminated.includes(seat) || state.position.resigned.includes(seat)) {
+                                throw new GameError('You are already out of the game.', 409);
+                            }
+                            forfeitFfaSeat(state, seat, now, 'resignation');
+                        } else if (state.history.length < 4) finish(state, null, 'opening resignation');
                         else finish(state, 1 - seat % 2, 'resignation');
                     } else if (input.operation === 'move') {
                         if (seat !== state.position.turn) throw new GameError('It is not your turn.', 409);
@@ -228,7 +264,7 @@ async function fourPlayerRoom(code, viewer, input) {
             await recordRoomRatings(client, state);
             await client.query('UPDATE four_player_rooms SET state = $2 WHERE code = $1', [code, state]);
         }
-        return view(code, state, uid, now, await roomNames(client, state.seats));
+        return view(code, state, uid, now, await roomPlayers(client, state));
     });
 }
 

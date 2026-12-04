@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { square, parseSquare, newPosition, inCheck, legalMoves, applyMove } = require('../server/four-player-rules.cjs');
+const { square, parseSquare, newPosition, inCheck, legalMoves, applyMove, retireArmy } = require('../server/four-player-rules.cjs');
+const { applyFfaMove, resolveFfaTurn, forfeitFfaSeat } = require('../server/four-player-ffa.cjs');
 
 function candidates(position, from, to) {
     return [...legalMoves(position, parseSquare(from))].filter(move => move.to === parseSquare(to));
@@ -59,4 +60,57 @@ test('team chess supports rotated castling, en passant and 11th-rank promotion',
     const updated = applyMove(position, promotion);
     assert.equal(updated.board[parseSquare('f10')], null);
     assert.deepEqual(updated.board[parseSquare('f11')], { color: 0, role: 'n' });
+});
+
+function freeForAll() {
+    const position = newPosition('ffa');
+    position.board.fill(null);
+    for (const [color, name] of ['h1', 'a7', 'g14', 'n8'].entries()) {
+        position.board[parseSquare(name)] = { color, role: 'k' };
+    }
+    return { position, points: [0, 0, 0, 0], history: [], repetitions: {}, status: 'active' };
+}
+
+test('free-for-all scores captures against the opposite seat, but dead pieces give no points', () => {
+    const state = freeForAll();
+    state.position.board[parseSquare('h2')] = { color: 0, role: 'r' };
+    state.position.board[parseSquare('h4')] = { color: 2, role: 'b' };
+    const [move] = candidates(state.position, 'h2', 'h4');
+    assert(move);
+    applyFfaMove(state, move);
+    assert.deepEqual(state.points, [5, 0, 0, 0]);
+    state.position.turn = 0;
+    state.position.board[parseSquare('h6')] = { color: 2, role: 'q' };
+    state.position = retireArmy(state.position, 2, false);
+    applyFfaMove(state, candidates(state.position, 'h4', 'h6')[0]);
+    assert.deepEqual(state.points, [5, 0, 0, 0]);
+    state.position.turn = 1;
+    const [blue] = candidates(state.position, 'a7', 'a8');
+    assert.equal(applyMove(state.position, blue).turn, 3);
+});
+
+test('free-for-all promotes on rank eight and applies forfeits without ending a four-seat game', () => {
+    const state = freeForAll();
+    state.position.board[parseSquare('e7')] = { color: 0, role: 'p' };
+    const move = candidates(state.position, 'e7', 'e8').find(move => move.promotion === 'q');
+    applyFfaMove(state, move);
+    assert.deepEqual(state.position.board[parseSquare('e8')], { color: 0, role: 'q', promoted: true });
+    const score = state.points.slice();
+    state.history.push(...Array(11).fill({color: 0}));
+    const previousTurn = state.position.turn;
+    forfeitFfaSeat(state, previousTurn, 2000, 'resignation');
+    assert.equal(state.status, 'active');
+    assert.equal(state.position.resigned[0], previousTurn);
+    assert.equal(state.history.at(-1).automatic, true);
+    assert.deepEqual(state.points, score);
+    assert.notEqual(state.position.turn, previousTurn);
+    resolveFfaTurn(state, 2100);
+    assert.equal(state.status, 'active');
+});
+
+test('free-for-all opening forfeits cancel and record the seat for a rated penalty', () => {
+    const state = freeForAll();
+    forfeitFfaSeat(state, 0, 1000, 'timeout');
+    assert.equal(state.status, 'cancelled');
+    assert.equal(state.penalizedSeat, 0);
 });

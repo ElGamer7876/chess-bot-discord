@@ -387,6 +387,7 @@ html[data-board-theme=green] .four-player-board { --four-light:var(--light-squar
 .four-player-square[data-color="1"] { color:#1847ac; }
 .four-player-square[data-color="2"] { color:#ffdc4d; }
 .four-player-square[data-color="3"] { color:#126040; }
+.four-player-square[data-dead] { color:#777; }
 .four-player-seats strong[data-color="0"] { border-inline-start:3px solid #d44950; }
 .four-player-seats strong[data-color="1"] { border-inline-start:3px solid #4a78db; }
 .four-player-seats strong[data-color="2"] { border-inline-start:3px solid #dca52c; }
