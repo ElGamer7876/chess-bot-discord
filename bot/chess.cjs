@@ -14,6 +14,8 @@ const colorOption = option => option.setName('color').setDescription('Your color
     .addChoices({ name: 'White', value: 'white' }, { name: 'Black', value: 'black' }, { name: 'Random', value: 'random' });
 const variantOption = option => option.setName('variant').setDescription('Choose standard chess or casual Giveaway')
     .addChoices({ name: 'Standard', value: 'standard' }, { name: 'Giveaway', value: 'giveaway' });
+const roomOption = command => command.addStringOption(option => option.setName('room')
+    .setDescription('Room code or invitation link').setRequired(true).setMaxLength(160));
 const data = new SlashCommandBuilder()
     .setName('chess')
     .setDescription('Play and view chess games')
@@ -35,9 +37,21 @@ const data = new SlashCommandBuilder()
         .addIntegerOption(option => option.setName('maxelo').setDescription('Maximum Elo for a casual range').setMinValue(600).setMaxValue(3190))
         .addStringOption(colorOption))
     .addSubcommand(command => command.setName('puzzles').setDescription('Open a new chess puzzle on the web or in the Activity'))
-    .addSubcommand(command => command.setName('fourplayer').setDescription('Invite three players to a casual team game')
-        .addStringOption(option => option.setName('clock').setDescription('Time per seat')
-            .addChoices(...['3+2', '5+2', '10+5'].map(value => ({ name: value, value })))))
+    .addSubcommand(command => command.setName('username').setDescription('Choose your required chess username')
+        .addStringOption(option => option.setName('name').setDescription('3–24 letters, digits or underscores').setRequired(true).setMinLength(3).setMaxLength(24)))
+    .addSubcommandGroup(group => group.setName('fourplayer').setDescription('Play four-player team chess')
+        .addSubcommand(command => command.setName('create').setDescription('Invite three players to a team game')
+            .addStringOption(option => option.setName('clock').setDescription('Time per seat')
+                .addChoices(...['3+2', '5+2', '10+5'].map(value => ({ name: value, value })))))
+        .addSubcommand(command => roomOption(command.setName('join').setDescription('Take an open seat')))
+        .addSubcommand(command => roomOption(command.setName('position').setDescription('View the board, turn and clocks')))
+        .addSubcommand(command => roomOption(command.setName('leave').setDescription('Leave a waiting room')))
+        .addSubcommand(command => roomOption(command.setName('resign').setDescription('Resign for your team')))
+        .addSubcommand(command => roomOption(command.setName('move').setDescription('Move a piece using two squares'))
+            .addStringOption(option => option.setName('from').setDescription('Starting square, e.g. d2').setRequired(true).setMaxLength(3))
+            .addStringOption(option => option.setName('to').setDescription('Destination square, e.g. d4').setRequired(true).setMaxLength(3))
+            .addStringOption(option => option.setName('promotion').setDescription('Piece to promote to')
+                .addChoices(...[['Queen','q'], ['Rook','r'], ['Bishop','b'], ['Knight','n']].map(([name, value]) => ({ name, value }))))))
     .addSubcommand(command => command.setName('openchallenge').setDescription('Share an open challenge in this channel')
         .addStringOption(paceOption)
         .addBooleanOption(option => option.setName('rated').setDescription('Update Elo after the game'))
@@ -92,6 +106,52 @@ function actor(user) {
 
 function safeName(name) {
     return name.replace(/[\x00-\x1f\x7f`*_~|<>@\\\[\]()#]/g, '');
+}
+
+const fourColors = ['Red', 'Blue', 'Yellow', 'Green'];
+function fourRoomCode(input) {
+    if (/^[a-f0-9]{32}$/.test(input)) return input;
+    try {
+        const url = new URL(input);
+        const code = url.origin === site.origin && /^\/four-player\/([a-f0-9]{32})\/?$/.exec(url.pathname)?.[1];
+        if (code) return code;
+    } catch {
+        // Invalid links receive the same validation message.
+    }
+    throw new Error('Enter a valid room code or Chess Bot invite link.');
+}
+
+function renderFourRoom(room) {
+    const link = new ButtonBuilder().setLabel('Open board').setStyle(ButtonStyle.Link)
+        .setURL(new URL('/four-player/' + room.code, site).href);
+    const buttons = new ActionRowBuilder().addComponents(link);
+    if (room.status === 'waiting') buttons.addComponents(new ButtonBuilder().setLabel('Join team game')
+        .setStyle(ButtonStyle.Success).setCustomId('chess:room_join:' + room.code));
+    const status = room.status === 'active' ? fourColors[room.turn] + ' to move' + (room.checked === room.turn ? ' · In check' : '') :
+        room.status === 'waiting' ? room.seats.filter(Boolean).length + ' of 4 players ready' :
+        room.status === 'cancelled' ? 'Cancelled · ' + room.reason :
+        (room.winner == null ? 'Draw' : room.winner === 0 ? 'Red and Yellow win' : 'Blue and Green win') + ' · ' + room.reason;
+    const seats = room.seats.map((seat, index) => {
+        if (!seat) return fourColors[index] + ' · Open seat';
+        const time = room.openingDeadline !== null && index === room.turn ? room.openingDeadline - room.serverTime : room.clocks[index];
+        return fourColors[index] + ' · ' + safeName(seat.name) + ' · ' + clock(Math.max(0, time));
+    });
+    const lines = ['**4 Player Chess · Teams · ' + room.control + '**', status, ...seats];
+    if (room.lastMove) lines.push('Last move: ' + room.lastMove.from + '–' + room.lastMove.to);
+    if (room.board) {
+        const rows = Array.from({ length: 14 }, (_, row) => {
+            const y = 13 - row;
+            const squares = Array.from({ length: 14 }, (_, x) => {
+                if ((x < 3 || x > 10) && (y < 3 || y > 10)) return '  ';
+                const piece = room.board[y * 14 + x];
+                return piece ? fourColors[piece.color][0] + piece.role.toUpperCase() : '· ';
+            });
+            return String(y + 1).padStart(2) + ' ' + squares.join(' ');
+        });
+        lines.push('```', ...rows, '   ' + [...'abcdefghijklmn'].map(file => file + ' ').join(' '), '```');
+    }
+    lines.push('Room code: `' + room.code + '`');
+    return { content: lines.join('\n'), components: [buttons], allowedMentions: noMentions };
 }
 
 function clock(ms, daily) {
@@ -249,8 +309,9 @@ function setup(secret = configuredSecret()) {
     async function run(interaction) {
         const button = interaction.isButton();
         const command = button ? null : interaction.options.getSubcommand();
-        const social = !button && interaction.options.getSubcommandGroup?.() === 'friends';
-        if (command === 'puzzles') {
+        const group = button ? null : interaction.options.getSubcommandGroup?.();
+        const social = group === 'friends';
+        if (!group && command === 'puzzles') {
             await interaction.reply({ content: 'Open Puzzles: ' + new URL('/puzzles', site).href, flags: MessageFlags.Ephemeral });
             return;
         }
@@ -277,19 +338,32 @@ function setup(secret = configuredSecret()) {
             return;
         }
         if (button) await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-        else await interaction.deferReply({ flags: social || ['profile', 'status', 'continue'].includes(command) ? MessageFlags.Ephemeral : undefined });
+        else await interaction.deferReply({ flags: social || ['profile', 'status', 'continue', 'username', 'position'].includes(command) ? MessageFlags.Ephemeral : undefined });
         try {
-            if (command === 'fourplayer') {
-                const room = await request('/api/bot/four-player', {
-                    actor: actor(interaction.user), control: interaction.options.getString('clock') ?? '5+2',
+            if (!group && command === 'username') {
+                const account = await request('/api/bot/username', {
+                    actor: actor(interaction.user), username: interaction.options.getString('name', true),
                 });
-                const url = new URL('/four-player/' + room.code, site);
-                return await interaction.editReply({
-                    content: '**4 Player Chess · Teams · ' + room.control + '**\nThree seats are open.',
-                    components: [new ActionRowBuilder().addComponents(
-                        new ButtonBuilder().setLabel('Open team game').setStyle(ButtonStyle.Link).setURL(url.href))],
-                    allowedMentions: noMentions,
+                return await interaction.editReply('Your chess username is `@' + account.username + '`.');
+            }
+            const joinButton = button && interaction.customId.startsWith('chess:room_join:');
+            if (group === 'fourplayer' || joinButton) {
+                const player = actor(interaction.user);
+                if (command === 'create') {
+                    const room = await request('/api/bot/four-player', { actor: player, control: interaction.options.getString('clock') ?? '5+2' });
+                    return await interaction.editReply(renderFourRoom(room));
+                }
+                const code = fourRoomCode(joinButton ? interaction.customId.split(':')[2] : interaction.options.getString('room', true));
+                const payload = { actor: player, operation: joinButton ? 'join' : command };
+                if (command === 'move') Object.assign(payload, {
+                    from: interaction.options.getString('from', true).trim().toLowerCase(),
+                    to: interaction.options.getString('to', true).trim().toLowerCase(),
+                    promotion: interaction.options.getString('promotion') ?? undefined,
                 });
+                const room = await request('/api/bot/four-player/' + code, payload);
+                const message = renderFourRoom(room);
+                if (joinButton) await interaction.message.edit(message).catch(() => {});
+                return await interaction.editReply(message);
             }
             if (command === 'openchallenge' || button && interaction.customId.startsWith('chess:invite_')) {
                 const [, action, code] = button ? interaction.customId.split(':') : [];

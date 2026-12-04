@@ -9,7 +9,7 @@
     <script src="/theme.js?v=3"></script>
     <link rel="stylesheet" href="/styles.css?v=12">
     <link rel="stylesheet" href="/generated/board.css">
-    <script type="module" src="/app.js?v=22"></script>
+    <script type="module" src="/app.js?v=23"></script>
 </head>
 <body>
     <header class="top" id="top">
@@ -47,6 +47,10 @@
         <button type="button" id="close-game-notice" aria-label="Dismiss game notification">×</button>
     </aside>
     <main class="shell">
+        <section class="panel" id="username-required" aria-labelledby="username-required-title" hidden>
+            <h2 id="username-required-title">Choose a username to play</h2>
+            <a href="/settings#username-form">Set your chess username</a>
+        </section>
         <section id="home">
             <div class="lobby">
                 <section class="lobby-play lobby__app" aria-labelledby="play-title">
@@ -556,7 +560,7 @@
                 <form id="username-form" hidden>
                     <label for="settings-username">Username</label>
                     <div class="form-row">
-                        <input id="settings-username" name="username" required minlength="3" maxlength="24" pattern="[A-Za-z0-9_]+" autocomplete="off">
+                        <input id="settings-username" name="username" required minlength="3" maxlength="24" pattern="[A-Za-z0-9_]+" autocomplete="off" autocapitalize="none" spellcheck="false">
                         <button type="submit">Save username</button>
                     </div>
                     <p id="username-feedback" role="status"></p>

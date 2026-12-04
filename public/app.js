@@ -865,6 +865,7 @@ function setupSettings() {
         try {
             const data = await api('/api/me/username', { username: input.value });
             profile.username = input.value = data.username;
+            updateIdentity();
             feedback.textContent = 'Username saved.';
         } catch (error) {
             feedback.textContent = error.message;
@@ -1122,6 +1123,7 @@ function resetGameView() {
 }
 
 function applyRoute() {
+    updateIdentity();
     for (const timer of routeTimers) clearInterval(timer);
     routeTimers = [];
     const statusPage = statusPath.test(location.pathname);
@@ -1193,6 +1195,11 @@ function applyRoute() {
     }
 }
 
+function updateIdentity() {
+    byId('username-required').hidden = !profile || !!profile.username || settingsPath.test(location.pathname);
+    if (profile) byId('profile').textContent = profile.username ? '@' + profile.username : profile.name + ' · UID ' + profile.uid;
+}
+
 function navigate(path) {
     if (!embedded) return location.assign(path);
     const target = internalPath(path);
@@ -1240,7 +1247,8 @@ async function initialize() {
     for (const button of byId('home').querySelectorAll('[data-pace]')) {
         button.addEventListener('click', () => {
             const preset = button.dataset.pace;
-            if (profile && preset !== 'custom') playModes?.pick(preset);
+            if (profile && !profile.username) navigate('/settings#username-form');
+            else if (profile && preset !== 'custom') playModes?.pick(preset);
             else if (profile) {
                 challengeConfigured = true;
                 choosePace('custom');
@@ -1316,7 +1324,6 @@ async function initialize() {
         profile = embedded ? await activityProfile() : await api('/api/me');
         byId('settings-username').value = profile.username || '';
         byId('login').hidden = byId('top-login').hidden = byId('activity-login').hidden = true;
-        byId('profile').textContent = profile.name + ' · UID ' + profile.uid;
         byId('profile').href = internalPath('/players/' + profile.uid);
         byId('profile').hidden = byId('settings-link').hidden = false;
         allowChallenges();

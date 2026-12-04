@@ -68,9 +68,22 @@ function session(req) {
 async function requireSession(req) {
     const user = session(req);
     if (!user) throw new GameError('Sign in with Discord to play.', 401);
-    const { rowCount } = await db.query('SELECT 1 FROM players WHERE discord_id = $1 AND uid = $2', [user.id, user.uid]);
-    if (!rowCount) throw new GameError('Sign in with Discord again.', 401);
+    const { rows } = await db.query('SELECT name, username FROM players WHERE discord_id = $1 AND uid = $2', [user.id, user.uid]);
+    if (!rows[0]) throw new GameError('Sign in with Discord again.', 401);
+    return { ...user, ...rows[0] };
+}
+
+function requireUsername(user) {
+    if (!user.username) throw new GameError('Choose a chess username in Settings or with /chess username before playing.', 409);
     return user;
+}
+
+async function webPlayer(req) {
+    return requireUsername(await requireSession(req));
+}
+
+async function botPlayer(actor) {
+    return requireUsername(await player(db, actor));
 }
 
 async function optionalSession(req) {
@@ -162,25 +175,29 @@ app.get('/api/tv', asyncRoute(async (req, res) => res.json(await liveGames(req.q
 app.get('/api/leaderboard', asyncRoute(async (req, res) => res.json(await leaderboard(req.query.mode))));
 app.get('/api/lobby', asyncRoute(async (_req, res) => res.json({ modes: await lobbyCounts(), engine: engineAvailable() })));
 app.post('/api/four-player', asyncRoute(async (req, res) => {
-    res.status(201).json(await createFourPlayer(await requireSession(req), req.body || {}));
+    res.status(201).json(await createFourPlayer(await webPlayer(req), req.body || {}));
 }));
 app.get('/api/four-player/:code', asyncRoute(async (req, res) => {
     res.json(await fourPlayerRoom(req.params.code, await optionalSession(req)));
 }));
 app.post('/api/four-player/:code', asyncRoute(async (req, res) => {
-    res.json(await fourPlayerRoom(req.params.code, await requireSession(req), req.body || {}));
+    const user = await requireSession(req);
+    if (!['leave', 'resign'].includes(req.body?.operation)) requireUsername(user);
+    res.json(await fourPlayerRoom(req.params.code, user, req.body || {}));
 }));
 app.post('/api/lobby', asyncRoute(async (req, res) => {
-    res.json(await lobbyAction((await requireSession(req)).uid, req.body || {}));
+    const user = await requireSession(req);
+    if (req.body?.action === 'join') requireUsername(user);
+    res.json(await lobbyAction(user.uid, req.body || {}));
 }));
 app.post('/api/engine/game', asyncRoute(async (req, res) => {
-    res.status(201).json(await botGame(await requireSession(req), req.body || {}));
+    res.status(201).json(await botGame(await webPlayer(req), req.body || {}));
 }));
 app.post('/api/puzzles/next', asyncRoute(async (req, res) => {
-    res.json(await nextPuzzle((await requireSession(req)).uid, req.body?.difficulty));
+    res.json(await nextPuzzle((await webPlayer(req)).uid, req.body?.difficulty));
 }));
 app.post('/api/puzzles/:id/move', asyncRoute(async (req, res) => {
-    res.json(await tryPuzzle((await requireSession(req)).uid, req.params.id, req.body?.move));
+    res.json(await tryPuzzle((await webPlayer(req)).uid, req.params.id, req.body?.move));
 }));
 app.post('/api/activity/session', asyncRoute(async (req, res) => res.json(await authorize(req.body?.code, false))));
 app.get('/api/me', asyncRoute(async (req, res) => res.json(await player(db, await requireSession(req)))));
@@ -251,7 +268,7 @@ app.get('/api/games', asyncRoute(async (req, res) => {
     res.json(await recentGames((await requireSession(req)).uid));
 }));
 app.post('/api/games', asyncRoute(async (req, res) => {
-    const user = await requireSession(req);
+    const user = await webPlayer(req);
     const opponent = req.body?.opponent ?? req.body?.rivalUid;
     if (!req.is('application/json') || typeof opponent !== 'string') throw new GameError('Enter your opponent’s @username or UID.');
     let rivalUid = opponent.trim();
@@ -265,14 +282,16 @@ app.post('/api/games', asyncRoute(async (req, res) => {
 }));
 app.post('/api/open-challenges', asyncRoute(async (req, res) => {
     if (!req.is('application/json') || !req.body) throw new GameError('Enter a time control.');
-    res.status(201).json(await createOpenChallenge(await requireSession(req), req.body));
+    res.status(201).json(await createOpenChallenge(await webPlayer(req), req.body));
 }));
 app.get('/api/open-challenges/:code', asyncRoute(async (req, res) => {
     const challenge = await openChallenge(req.params.code, (await optionalSession(req))?.uid);
     res.json({ ...challenge, shareUrl: new URL('/challenge/' + challenge.code, origin).href });
 }));
 app.post('/api/open-challenges/:code', asyncRoute(async (req, res) => {
-    res.json(await changeOpenChallenge(await requireSession(req), req.params.code, req.body?.operation));
+    const user = await requireSession(req);
+    if (req.body?.operation === 'accept') requireUsername(user);
+    res.json(await changeOpenChallenge(user, req.params.code, req.body?.operation));
 }));
 app.get('/api/games/:id/chat', asyncRoute(async (req, res) => res.json(await readChat(req.params.id, (await requireSession(req)).uid))));
 app.post('/api/games/:id/chat', asyncRoute(async (req, res) => {
@@ -298,7 +317,9 @@ app.post('/api/games/:id', asyncRoute(async (req, res) => {
     if (!req.is('application/json') || !req.body || req.body.operation === 'challenge') {
         throw new GameError('Invalid game action.');
     }
-    res.json(await changeGame(await requireSession(req), req.body, req.params.id));
+    const user = await requireSession(req);
+    if (['accept', 'move', 'rematch'].includes(req.body.operation)) requireUsername(user);
+    res.json(await changeGame(user, req.body, req.params.id));
 }));
 
 app.use('/api/bot', (req, res, next) => {
@@ -311,14 +332,25 @@ app.post('/api/bot/profile', asyncRoute(async (req, res) => {
     const profile = await player(db, req.body?.actor);
     res.json({ ...profile, ratings: await ratings(profile.uid) });
 }));
+app.post('/api/bot/username', asyncRoute(async (req, res) => {
+    const account = await player(db, req.body?.actor);
+    res.json(await setUsername(account.uid, req.body?.username));
+}));
 app.post('/api/bot/four-player', asyncRoute(async (req, res) => {
     const { actor, control } = req.body || {};
-    res.status(201).json(await createFourPlayer(await player(db, actor), { control }));
+    res.status(201).json(await createFourPlayer(await botPlayer(actor), { control }));
+}));
+app.post('/api/bot/four-player/:code', asyncRoute(async (req, res) => {
+    const { actor, ...input } = req.body || {};
+    const account = await player(db, actor);
+    const viewing = input.operation === 'position';
+    if (!viewing && !['leave', 'resign'].includes(input.operation)) requireUsername(account);
+    res.json(await fourPlayerRoom(req.params.code, account, viewing ? undefined : input));
 }));
 app.post('/api/bot/engine', asyncRoute(async (req, res) => {
     const { actor, ...config } = req.body || {};
     if (typeof actor?.name !== 'string') throw new GameError('Invalid Discord identity.');
-    res.json(await botGame(await player(db, actor), config));
+    res.json(await botGame(await botPlayer(actor), config));
 }));
 app.post('/api/bot/continue', asyncRoute(async (req, res) => {
     const profile = await player(db, req.body?.actor);
@@ -350,12 +382,14 @@ app.post('/api/bot/game', asyncRoute(async (req, res) => {
         const profile = await player(db, actor);
         return res.json(await readGame(id, profile.uid));
     }
+    if (['challenge', 'accept', 'move', 'rematch'].includes(input.operation)) await botPlayer(actor);
     if (input.operation === 'challenge') return res.json(await changeGame(actor, input));
     res.json(await changeGame(actor, input, id));
 }));
 app.post('/api/bot/open-challenge', asyncRoute(async (req, res) => {
     const { actor, operation, code, ...input } = req.body || {};
     if (typeof actor?.name !== 'string') throw new GameError('Invalid Discord identity.');
+    if (operation === 'create' || operation === 'accept') await botPlayer(actor);
     if (operation === 'create') return res.status(201).json(await createOpenChallenge(actor, input));
     res.json(await changeOpenChallenge(actor, code, operation));
 }));
