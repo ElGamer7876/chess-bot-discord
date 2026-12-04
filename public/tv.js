@@ -26,10 +26,10 @@ export function createTv({ api, clock, boardLibrary, renderSquares, internalPath
 
     function renderPosition() {
         if (!game || !active) return;
-        renderSquares(byId('tv-fallback'), game.fen, false);
+        renderSquares(byId('tv-fallback'), game.fen, false, { duck: game.duck });
         const engine = boardLibrary();
         if (!engine) return;
-        const config = { fen: game.fen, lastMove: game.lastMove || [], viewOnly: true, drawable: { enabled: false } };
+        const config = { fen: game.fen, lastMove: game.lastMove || [], viewOnly: true, drawable: engine.duckDrawable(game.duck) };
         if (remoteBoard) remoteBoard.set(config);
         else remoteBoard = engine.Chessground(byId('tv-board'), config);
     }
@@ -38,7 +38,7 @@ export function createTv({ api, clock, boardLibrary, renderSquares, internalPath
         game = data;
         fetchedAt = performance.now();
         byId('tv-board-view').hidden = byId('tv-score').hidden = false;
-        const key = [data.id, data.fen, data.history.length].join('|');
+        const key = [data.id, data.fen, data.duck, data.history.length].join('|');
         if (displayed !== key) {
             displayed = key;
             renderPosition();

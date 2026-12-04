@@ -39,6 +39,7 @@ let boardLibrary;
 let reviewPly = null;
 let boardFlipped = false;
 let stagedMove;
+let duckMove;
 let renderedHistory = 0;
 let gameId;
 let invitationCode;
@@ -91,12 +92,15 @@ function board(node, fen, live, options = {}) {
         const white = piece && piece === piece.toUpperCase();
         const type = piece.toLowerCase();
         element.className = 'square' + ((row + column) % 2 ? ' dark' : '') + (white ? ' is-white' : '');
-        if (piece) element.textContent = symbols[type];
+        const hasDuck = options.duck === square;
+        if (hasDuck) element.textContent = '🦆';
+        else if (piece) element.textContent = symbols[type];
         if (live) {
             element.type = 'button';
             element.dataset.square = square;
             element.setAttribute('aria-pressed', String((options.select ? options.selected : selection) === square));
-            element.setAttribute('aria-label', square + (piece ? ' · ' + pieces[type] + (white ? ' white' : ' black') : ' · empty'));
+            element.setAttribute('aria-label', square + (hasDuck ? ' · duck' :
+                piece ? ' · ' + pieces[type] + (white ? ' white' : ' black') : ' · empty'));
             element.addEventListener('click', () => (options.select || selectSquare)(square, piece, ownColor));
         }
         if (index % 8 === 0 || index >= 56) {
@@ -113,6 +117,10 @@ function board(node, fen, live, options = {}) {
 function selectSquare(square, piece, ownColor) {
     const pre = canPremove();
     if ((!canMove() && !pre) || sending) return;
+    if (duckMove) {
+        if (duckMove.placements.includes(square)) byId('duck-square').value = square;
+        return;
+    }
     const color = piece === piece.toUpperCase() ? 'w' : 'b';
     if (selection === square) selection = null;
     else if (piece && color === ownColor) selection = square;
@@ -122,7 +130,7 @@ function selectSquare(square, piece, ownColor) {
         selection = null;
     }
     const destinations = selection && account?.preferences.legalMoves !== false ?
-        boardLibrary?.boardSettings(game.fen, true, game.variant).movable.dests.get(selection) : null;
+        boardLibrary?.boardSettings(game.fen, true, game.variant, game.duck).movable.dests.get(selection) : null;
     for (const button of byId('board').children) {
         button.setAttribute('aria-pressed', String(button.dataset.square === selection));
         button.toggleAttribute('data-legal', !!destinations?.includes(button.dataset.square));
@@ -145,6 +153,8 @@ function moveOnBoard(from, to) {
         picker.onchange = updateMove;
         updateMove();
         picker.focus();
+    } else if (game.variant === 'duck') {
+        stageDuckMove(from + to);
     } else if (account?.preferences.moveConfirmation === 'always' ||
         (account?.preferences.moveConfirmation === 'daily' && game.control?.days)) {
         lichessBoard?.set({ fen: game.fen, lastMove: game.lastMove || [] });
@@ -154,6 +164,31 @@ function moveOnBoard(from, to) {
         byId('play-staged-move').focus();
     } else {
         act('move', from + to);
+    }
+}
+
+function stageDuckMove(notation) {
+    if (!canMove() || sending) return;
+    const errorNode = byId('game-error');
+    errorNode.textContent = '';
+    if (!boardLibrary) {
+        errorNode.textContent = 'Enter a complete turn, for example e2e4@d5.';
+        return;
+    }
+    try {
+        const preview = boardLibrary.previewDuckMove(game.fen, game.duck, notation);
+        if (!preview.placements.length) {
+            void act('move', notation);
+            return;
+        }
+        duckMove = { notation, id: game.id, fen: game.fen, duck: game.duck, preview: preview.fen, placements: preview.placements };
+        const picker = byId('duck-square');
+        picker.replaceChildren(new Option('Select a square', ''), ...preview.placements.map(square => new Option(square, square)));
+        showGame(game);
+        picker.focus();
+    } catch (error) {
+        errorNode.textContent = error.message;
+        lichessBoard?.set({ fen: game.fen, lastMove: game.lastMove || [] });
     }
 }
 
@@ -168,7 +203,7 @@ function boardOrientation() {
 }
 
 function canPremove() {
-    return authFinished && game?.status === 'active' && !sending && reviewPly === null && profile &&
+    return authFinished && game?.status === 'active' && game.variant !== 'duck' && !sending && reviewPly === null && profile &&
         [game.white.uid, game.black.uid].includes(profile.uid) && !canMove() && account?.preferences.premoves !== false;
 }
 
@@ -204,7 +239,7 @@ function renderLichessBoard(position) {
         fen: position.fen,
         lastMove: position.lastMove || [],
         orientation: boardOrientation(),
-        ...boardLibrary.boardSettings(position.fen, canMove() && !sending, game.variant),
+        ...boardLibrary.boardSettings(position.fen, canMove() && !sending && !duckMove, game.variant, position.duck),
         premovable: {
             enabled: !!canPremove(),
             events: {
@@ -217,7 +252,7 @@ function renderLichessBoard(position) {
                 },
             },
         },
-        drawable: { enabled: false },
+        drawable: boardLibrary.duckDrawable(position.duck),
         animation: { enabled: account?.preferences.animation !== false },
     };
     if (canPremove()) config.movable.color = profile.uid === game.white.uid ? 'white' : 'black';
@@ -233,7 +268,7 @@ async function loadChessground() {
     const root = document.documentElement;
     root.dataset.boardFallback = '';
     try {
-        boardLibrary = await import('/generated/board.js?v=5');
+        boardLibrary = await import('/generated/board.js?v=6');
         delete root.dataset.boardFallback;
         boardLibrary.Chessground(byId('preview-lichess'), { fen: startFen, viewOnly: true, drawable: { enabled: false } });
         if (game) showGame(game);
@@ -284,7 +319,6 @@ function updateClocks() {
 }
 
 function showGame(data) {
-    const nextKey = [data.fen, profile?.uid, authFinished, data.status, sending, reviewPly, boardFlipped, !!boardLibrary].join('|');
     if (game !== data) fetchedAt = performance.now();
     if (game?.id === data.id && sounds) {
         if (data.result && !game.result) {
@@ -298,20 +332,25 @@ function showGame(data) {
         }
     }
     game = data;
+    if (duckMove && (!canMove() || sending || duckMove.id !== data.id ||
+        duckMove.fen !== data.fen || duckMove.duck !== data.duck)) duckMove = undefined;
+    const nextKey = [data.fen, data.duck, duckMove?.notation, profile?.uid, authFinished, data.status,
+        sending, reviewPly, boardFlipped, !!boardLibrary].join('|');
     if (stagedMove && (!canMove() || stagedMove.fen !== data.fen || sending)) clearStagedMove();
     byId('game-loading').hidden = true;
     byId('game-board-view').hidden = byId('game-panel').hidden = false;
     if (boardKey !== nextKey) {
         selection = null;
         try {
-            const position = reviewPly === null ? data : boardLibrary.reviewPosition(data.history, reviewPly, data.variant, data.startFen);
-            board(byId('board'), position.fen, true, { flipped: boardFlipped });
+            const position = duckMove ? { ...data, fen: duckMove.preview } :
+                reviewPly === null ? data : boardLibrary.reviewPosition(data.history, reviewPly, data.variant, data.startFen);
+            board(byId('board'), position.fen, true, { flipped: boardFlipped, duck: position.duck });
             renderLichessBoard(position);
         } catch {
             boardLibrary = null;
             reviewPly = null;
             document.documentElement.dataset.boardFallback = '';
-            board(byId('board'), data.fen, true, { flipped: boardFlipped });
+            board(byId('board'), data.fen, true, { flipped: boardFlipped, duck: data.duck });
         }
         boardKey = nextKey;
         byId('promotion-control').hidden = true;
@@ -364,7 +403,8 @@ function showGame(data) {
     const displayPly = reviewPly === 0 ? 'Starting position' : 'Reviewing move ' + Math.ceil(reviewPly / 2);
     const message = reviewPly !== null ? displayPly : data.result ? data.result + ' · ' + data.reason :
         pending ? 'Challenge pending.' : active ?
-            (canMove() ? 'Your turn.' : 'To move: ' + (data.turn === 'w' ? data.white.name : data.black.name) + '.') :
+            (duckMove ? 'Place the duck to finish your turn.' : canMove() ? 'Your turn.' :
+                'To move: ' + (data.turn === 'w' ? data.white.name : data.black.name) + '.') :
             data.reason === 'opening timeout' ? 'Game aborted because an opening move was not played.' :
                 data.reason === 'opening abort' ? 'Game aborted during the opening.' :
                     data.reason === 'challenge expired' ? 'Challenge expired before it was accepted.' : 'Challenge canceled.';
@@ -381,7 +421,9 @@ function showGame(data) {
         if (action === 'draw') button.textContent = rivalOffer ? 'Accept draw' :
             data.drawOffer ? 'Draw offered' : 'Offer a draw';
     }
-    byId('move-form').hidden = !canMove();
+    byId('duck-place').hidden = !duckMove;
+    byId('move-form').hidden = !canMove() || !!duckMove;
+    byId('move').placeholder = data.variant === 'duck' ? 'Nf3 or e2e4@d5' : 'Nf3 or g1f3';
     byId('move-form').querySelector('button').disabled = sending;
     const download = byId('download');
     if (data.result && !pgnUrl) {
@@ -1204,6 +1246,8 @@ function lobbyViews() {
 }
 
 function resetGameView() {
+    duckMove = undefined;
+    byId('duck-place').hidden = true;
     if (pgnUrl) URL.revokeObjectURL(pgnUrl);
     clearPremove();
     lichessBoard?.destroy();
@@ -1414,7 +1458,18 @@ async function initialize() {
     });
     byId('move-form').addEventListener('submit', event => {
         event.preventDefault();
-        act('move', byId('move').value);
+        const notation = byId('move').value.trim();
+        if (game?.variant === 'duck' && !notation.includes('@') && boardLibrary) stageDuckMove(notation);
+        else void act('move', notation);
+    });
+    byId('duck-place').addEventListener('submit', event => {
+        event.preventDefault();
+        const square = byId('duck-square').value;
+        if (duckMove?.placements.includes(square)) void act('move', duckMove.notation + '@' + square);
+    });
+    byId('duck-cancel').addEventListener('click', () => {
+        duckMove = undefined;
+        if (game) showGame(game);
     });
     void loadChessground();
     import('/four-player.js?v=2').then(({ createFourPlayer }) => {
@@ -1422,11 +1477,11 @@ async function initialize() {
         const current = fourPlayerPath.exec(location.pathname);
         fourPlayer.onRoute(!!current, current?.[1]);
     }).catch(() => { byId('four-player-error').textContent = 'The four-player board could not load. Reload and try again.'; });
-    import('/position-review.js?v=4').then(({ createPositionReview }) => {
+    import('/position-review.js?v=5').then(({ createPositionReview }) => {
         positionReview = createPositionReview({ boardLibrary: () => boardLibrary, renderSquares: board, promotionMove, api, signedIn: () => !!profile });
         positionReview.open();
     }).catch(() => { byId('import-feedback').textContent = 'Review could not load. Reload and try again.'; });
-    import('/tv.js?v=2').then(({ createTv }) => {
+    import('/tv.js?v=3').then(({ createTv }) => {
         tv = createTv({ api, clock, boardLibrary: () => boardLibrary, renderSquares: board, internalPath, controlLabel, showPlayerName });
         tv.setActive(tvPath.test(location.pathname));
     }).catch(() => { byId('tv-status').textContent = 'Chess TV could not load. Reload and try again.'; });

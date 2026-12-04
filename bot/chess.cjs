@@ -15,6 +15,7 @@ const colorOption = option => option.setName('color').setDescription('Your color
 const variantNames = {
     standard: 'Standard', chess960: 'Chess960', crazyhouse: 'Crazyhouse', kingofthehill: 'King of the Hill',
     '3check': 'Three-Check', giveaway: 'Giveaway (Antichess)', atomic: 'Atomic', horde: 'Horde', racingkings: 'Racing Kings',
+    duck: 'Duck Chess',
 };
 const variantOption = option => option.setName('variant').setDescription('Choose a chess variant')
     .addChoices(...Object.entries(variantNames).map(([value, name]) => ({ name, value })));
@@ -68,7 +69,7 @@ const data = new SlashCommandBuilder()
         .addBooleanOption(option => option.setName('listed').setDescription('List the invitation in the public web lobby'))
         .addStringOption(colorOption))
     .addSubcommand(command => idOption(command.setName('move').setDescription('Play a move'))
-        .addStringOption(option => option.setName('move').setDescription('Example: Nf3, g1f3, a7a8q, or N@f3 for a pocket drop').setRequired(true).setMaxLength(30)))
+        .addStringOption(option => option.setName('move').setDescription('Example: Nf3, g1f3, a7a8q, N@f3 for a pocket drop, or e2e4@d5 in Duck Chess').setRequired(true).setMaxLength(30)))
     .addSubcommand(command => idOption(command.setName('position').setDescription('View the board and whose turn it is')))
     .addSubcommand(command => idOption(command.setName('turn').setDescription('See the current turn, clocks, and last move')))
     .addSubcommand(command => idOption(command.setName('accept').setDescription('Accept a challenge')))
@@ -170,9 +171,10 @@ function clock(ms, daily) {
     return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
 }
 
-function renderBoard(fen) {
+function renderBoard(fen, duck) {
     const rows = fen.split(/[ \[]/, 1)[0].replaceAll('~', '').split('/').map((row, index) => {
         const squares = [...row].flatMap(piece => pieces[piece] || Array(Number(piece)).fill('·'));
+        if (duck?.[1] === String(8 - index)) squares['abcdefgh'.indexOf(duck[0])] = '🦆';
         return (8 - index) + ' ' + squares.join(' ');
     });
     return ['```', ...rows, '  a b c d e f g h', '```'].join('\n');
@@ -221,7 +223,7 @@ function renderGame(game) {
             control.days + 'd per move' : control.minutes + '+' + control.increment) + ' · ' + (game.rated ? 'Rated' : 'Casual')] : []),
         playerLine('white', 'White'),
         playerLine('black', 'Black'),
-        renderBoard(game.fen),
+        renderBoard(game.fen, game.duck),
     ].join('\n');
     return { content, components, allowedMentions: noMentions };
 }

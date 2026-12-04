@@ -9,7 +9,7 @@
     <script src="/theme.js?v=3"></script>
     <link rel="stylesheet" href="/styles.css?v=15">
     <link rel="stylesheet" href="/generated/board.css">
-    <script type="module" src="/app.js?v=26"></script>
+    <script type="module" src="/app.js?v=27"></script>
 </head>
 <body>
     <header class="top" id="top">
@@ -303,6 +303,14 @@
                         <div class="form-row">
                             <input id="move" maxlength="30" required autocomplete="off" placeholder="Nf3 or g1f3">
                             <button type="submit">Play move</button>
+                        </div>
+                    </form>
+                    <form id="duck-place" hidden>
+                        <label for="duck-square">Move the duck to an empty square</label>
+                        <div class="form-row">
+                            <select id="duck-square" required></select>
+                            <button type="submit">Place duck</button>
+                            <button type="button" id="duck-cancel">Cancel</button>
                         </div>
                     </form>
                     <label id="promotion-control" hidden>Promotion

@@ -8,6 +8,7 @@ export const variants = {
     atomic: { name: 'Atomic', rules: 'atomic', description: 'Captures explode. Win by exploding the opposing king or checkmating it.' },
     horde: { name: 'Horde', rules: 'horde', description: 'White has a horde of pawns. Black must capture all white pieces, while White tries to checkmate.' },
     racingkings: { name: 'Racing Kings', rules: 'racingkings', description: 'Race your king to the eighth rank. Giving check is illegal.' },
+    duck: { name: 'Duck Chess', rules: 'duck', description: 'Move a piece, then move the duck to a different empty square. Capture the other king to win.' },
 };
 
 export const variantName = variant => variants[variant]?.name || variants.standard.name;

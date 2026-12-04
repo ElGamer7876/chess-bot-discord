@@ -58,10 +58,50 @@ test('each selectable ruleset can start, make a legal move, and replay its PGN',
         play(game, '2', 'accept', null, 1000);
         const { chess } = position(game.state);
         const [from, dests] = [...chess.allDests()].find(([, squares]) => squares.nonEmpty());
-        play(game, '1', 'move', makeUci({ from, to: dests.first() }), 1100);
+        const move = makeUci({ from, to: dests.first() });
+        play(game, '1', 'move', variant === 'duck' ? move + '@d5' : move, 1100);
         const data = snapshot(game, 1100);
         assert.equal(importPosition(data.pgn, 'pgn').root.children[0].fen, data.fen, variant);
     }
+});
+
+test('Duck Chess validates the complete turn, preserves the duck in PGN and blocks movement', () => {
+    const game = match();
+    game.state.variant = 'duck';
+    play(game, '2', 'accept', null, 1000);
+    assert.throws(() => play(game, '1', 'move', 'e2e4', 1100), /different empty square/);
+    assert.equal(game.state.history.length, 0);
+    play(game, '1', 'move', 'e2e4@d5', 1100);
+    assert.throws(() => play(game, '2', 'move', 'd7d5@e3', 1200), /illegal/);
+    assert.throws(() => play(game, '2', 'move', 'e7e5@d5', 1200), /different empty square/);
+    assert.throws(() => play(game, '2', 'move', 'e7e5@d8', 1200), /different empty square/);
+    assert.equal(game.state.history.length, 1);
+    assert.equal(snapshot(game, 1250).duck, 'd5');
+    play(game, '2', 'move', 'e7e5@d6', 1300);
+    const view = snapshot(game, 1300);
+    assert.deepEqual(view.history, ['e4@d5', 'e5@d6']);
+    assert.equal(view.turn, 'w');
+    assert.equal(view.duck, 'd6');
+    const review = importPosition(view.pgn, 'pgn');
+    const first = review.root.children[0];
+    assert.equal(first.children[0].duck, 'd6');
+    assert.equal(playReviewMove(first, 'b8c6@d4').san, 'Nc6@d4');
+    assert.deepEqual(importPosition(exportReview(review), 'pgn').root.children[0].children.map(move => move.duck), ['d6', 'd4']);
+});
+
+test('Duck Chess permits walking into attack and ends at king capture or no legal moves', () => {
+    const game = match();
+    game.state.variant = 'duck';
+    game.state.startFen = '4k3/4R3/8/8/8/8/8/4K3 w - - 0 1';
+    play(game, '2', 'accept', null, 1000);
+    play(game, '1', 'move', 'e7e8', 1100);
+    const view = snapshot(game, 1100);
+    assert.equal(view.result, '1-0');
+    assert.equal(importPosition(view.pgn, 'pgn').root.children[0].san, 'Rxe8');
+    const position = variantPosition('duck', '7K/8/8/8/8/8/pp6/kp6 b - - 0 1', 'b3');
+    assert.equal(position.variantOutcome().winner, 'black');
+    const attacked = variantPosition('duck', '7K/8/8/8/8/1R6/8/k7 b - - 0 1');
+    assert.equal(attacked.dests(0).has(1), true);
 });
 
 test('Crazyhouse tracks captured pieces and replays a legal drop', () => {

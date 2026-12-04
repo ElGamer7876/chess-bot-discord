@@ -4,6 +4,7 @@ import { makeSquare } from 'chessops/util';
 import { castlingSide } from 'chessops/chess';
 import { defaultPosition, setupPosition } from 'chessops/variant';
 import { variants } from '../public/variants.mjs';
+import { DuckPosition } from './duck-rules.mjs';
 
 export function chess960Fen(index) {
     if (!Number.isInteger(index) || index < 0 || index >= 960) throw new RangeError('Choose a Chess960 number from 0 to 959.');
@@ -20,7 +21,8 @@ export function chess960Fen(index) {
     return black + '/pppppppp/8/8/8/8/PPPPPPPP/' + black.toUpperCase() + ' w KQkq - 0 1';
 }
 
-export function variantPosition(variant = 'standard', fen) {
+export function variantPosition(variant = 'standard', fen, duck) {
+    if (variant === 'duck') return DuckPosition.from(fen, duck);
     const rules = variants[variant].rules;
     return fen ? setupPosition(rules, parseFen(fen).unwrap()).unwrap() : defaultPosition(rules);
 }

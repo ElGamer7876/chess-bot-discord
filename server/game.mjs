@@ -4,6 +4,7 @@ import { defaultGame, extend, makePgn, makeVariant } from 'chessops/pgn';
 import { makeSanAndPlay, parseSan } from 'chessops/san';
 import { makeSquare, opposite, parseUci } from 'chessops/util';
 import { moveSquares, variantPosition } from './variant-rules.mjs';
+import { playDuckTurn } from './duck-rules.mjs';
 
 const legacyReasons = {
     tiempo: 'timeout', rendición: 'resignation', acuerdo: 'agreement',
@@ -70,11 +71,18 @@ function newGame(minutes, increment, control = timeControl({ minutes, increment 
 }
 
 function position(state) {
-    const chess = variantPosition(state.variant, state.startFen);
+    let chess = variantPosition(state.variant, state.startFen);
     const repetitions = new Map();
     let lastMove = null;
     recordPosition(chess, repetitions);
     for (const san of state.history) {
+        if (state.variant === 'duck') {
+            const turn = playDuckTurn(chess, san);
+            lastMove = moveSquares(chess, turn.move);
+            chess = turn.next;
+            recordPosition(chess, repetitions);
+            continue;
+        }
         const move = parseSan(chess, san);
         if (!move) throw new Error('Could not reconstruct a saved move.');
         lastMove = moveSquares(chess, move);
@@ -85,7 +93,7 @@ function position(state) {
 }
 
 function positionKey(chess) {
-    return makeFen(chess.toSetup(), { epd: true });
+    return makeFen(chess.toSetup(), { epd: true }) + (chess.rules === 'duck' ? ' ' + (chess.duck ?? '-') : '');
 }
 
 function recordPosition(chess, repetitions) {
@@ -143,7 +151,8 @@ function play(game, uid, operation, move, now) {
     const white = game.white_uid === uid;
     if (!white && game.black_uid !== uid) throw new GameError('Only the players in this game can take that action.', 403);
     const current = position(state);
-    const { chess, repetitions } = current;
+    let { chess } = current;
+    const { repetitions } = current;
     expire(state, current, now);
     if (['finished', 'cancelled'].includes(state.status)) return;
 
@@ -200,10 +209,22 @@ function play(game, uid, operation, move, now) {
     const key = clockKey(chess);
     const left = remaining(state, chess, now);
     const notation = (move || '').replace(/[!?]+$/, '').replace(/^0-0(?:-0)?/, castle => castle.replaceAll('0', 'O'));
-    const candidate = parseUci(notation.toLowerCase()) || parseSan(chess, notation);
-    if (!candidate || !chess.isLegal(candidate)) throw new GameError('That move is illegal in this position.');
+    let san;
+    if (state.variant === 'duck') {
+        try {
+            const turn = playDuckTurn(chess, notation);
+            chess = turn.next;
+            san = turn.recorded;
+        } catch (error) {
+            throw new GameError(error.message);
+        }
+    } else {
+        const candidate = parseUci(notation.toLowerCase()) || parseSan(chess, notation);
+        if (!candidate || !chess.isLegal(candidate)) throw new GameError('That move is illegal in this position.');
+        san = makeSanAndPlay(chess, normalizeMove(chess, candidate));
+    }
     if (state.moveTimes) state.moveTimes.push(Math.max(0, now - state.startedAt));
-    state.history.push(makeSanAndPlay(chess, normalizeMove(chess, candidate)));
+    state.history.push(san);
     const repeated = recordPosition(chess, repetitions);
     if (state.openingDeadline) {
         if (state.history.length >= 2) delete state.openingDeadline;
@@ -228,7 +249,7 @@ function snapshot(game, now, current = position(game.state)) {
     const { chess } = current;
     const pgn = defaultGame();
     const headers = { White: game.white_name, Black: game.black_name, Result: state.result || '*' };
-    const variant = state.variant === 'chess960' ? 'Chess960' : makeVariant(chess.rules);
+    const variant = { chess960: 'Chess960', duck: 'Duck' }[state.variant] || makeVariant(chess.rules);
     if (variant) headers.Variant = variant;
     if (state.startFen) {
         headers.SetUp = '1';
@@ -241,7 +262,11 @@ function snapshot(game, now, current = position(game.state)) {
     for (const [name, value] of Object.entries(headers)) {
         pgn.headers.set(name, value.replace(/[\r\n"\\]/g, ' '));
     }
-    extend(pgn.moves, state.history.map(san => ({ san })));
+    extend(pgn.moves, state.history.map(entry => {
+        if (state.variant !== 'duck') return { san: entry };
+        const [san, duck] = entry.split('@');
+        return duck ? { san, comments: ['[%duck ' + duck + ']'] } : { san };
+    }));
     const activeClock = state.status === 'active' ? clockKey(chess) : null;
     return {
         id: game.id, white: { uid: game.white_uid, name: game.white_name, profileVisible: game.white_profile_visible === true, elo: state.ratings?.white.before ??
@@ -260,6 +285,7 @@ function snapshot(game, now, current = position(game.state)) {
         whiteMs: activeClock === 'whiteMs' ? remaining(state, chess, now) : state.whiteMs,
         blackMs: activeClock === 'blackMs' ? remaining(state, chess, now) : state.blackMs,
         pgn: makePgn(pgn),
+        ...(state.variant === 'duck' && { duck: chess.duck === undefined ? null : makeSquare(chess.duck) }),
         ...(chess.pockets && { pockets: chess.pockets, dropSquares: [...chess.dropDests()].map(makeSquare) }),
         ...(chess.remainingChecks && { remainingChecks: chess.remainingChecks }),
     };

@@ -18,12 +18,12 @@ export function createPositionReview({ boardLibrary, renderSquares, promotionMov
 
     function boardConfig(current) {
         const variant = Object.keys(variants).find(key => variants[key].rules === current.rules);
-        return boardLibrary().boardSettings(current.fen, !promotion, variant);
+        return boardLibrary().boardSettings(current.fen, !promotion && current.rules !== 'duck', variant, current.duck);
     }
 
     function renderFallback(current, config) {
         const fallback = byId('imported-fallback');
-        renderSquares(fallback, current.fen, true, { color: 'white', flipped, selected, select: selectSquare });
+        renderSquares(fallback, current.fen, true, { color: 'white', flipped, selected, select: selectSquare, duck: current.duck });
         const legal = config.movable.dests.get(selected) || [];
         for (const button of fallback.children) button.toggleAttribute('data-legal', legal.includes(button.dataset.square));
     }
@@ -69,6 +69,7 @@ export function createPositionReview({ boardLibrary, renderSquares, promotionMov
         byId('import-analysis-result').textContent = '';
         byId('import-analyze').disabled = false;
         byId('import-move-feedback').textContent = '';
+        byId('import-move').placeholder = current.rules === 'duck' ? 'e2e4@d5 (move and duck square)' : 'Nf3 or g1f3';
         byId('import-promotion').hidden = !promotion;
         const king = byId('import-promotion-role').querySelector('[value=k]');
         king.hidden = king.disabled = current.rules !== 'antichess';
@@ -76,7 +77,7 @@ export function createPositionReview({ boardLibrary, renderSquares, promotionMov
         const movement = boardConfig(current);
         const config = {
             ...movement, fen: current.fen, orientation: flipped ? 'black' : 'white', lastMove: current.lastMove || [],
-            drawable: { enabled: true, autoShapes: [] },
+            drawable: current.rules === 'duck' ? library.duckDrawable(current.duck) : { enabled: true, autoShapes: [] },
         };
         config.movable.events = { after: moveOnBoard };
         if (ground) ground.set(config);
