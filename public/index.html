@@ -7,9 +7,9 @@
     <title>Chess on Discord</title>
     <link rel="icon" type="image/png" href="/assets/chess-icon.png">
     <script src="/theme.js?v=3"></script>
-    <link rel="stylesheet" href="/styles.css?v=16">
+    <link rel="stylesheet" href="/styles.css?v=17">
     <link rel="stylesheet" href="/generated/board.css">
-    <script type="module" src="/app.js?v=30"></script>
+    <script type="module" src="/app.js?v=31"></script>
 </head>
 <body>
     <header class="top" id="top">
@@ -424,7 +424,7 @@
                 <p id="four-player-status" role="status"></p>
                 <form id="four-player-create" hidden>
                     <label for="four-player-rules">Rules</label>
-                    <select id="four-player-rules"><option value="teams">Teams</option><option value="ffa">Free-for-All</option></select>
+                    <select id="four-player-rules"><option value="teams">Teams</option><option value="ffa">Free-for-All</option><option value="bughouse">Bughouse</option></select>
                     <label for="four-player-control">Time control</label>
                     <select id="four-player-control"><option>3+2</option><option selected>5+2</option><option>10+5</option></select>
                     <label for="four-player-mode">Game type</label>
@@ -457,10 +457,44 @@
                 <details><summary>Free-for-All rules</summary>
                     <p>Play for points against three opponents. Pawns promote on their eighth rank. Capturing pieces and checking multiple kings can score points. Checkmate and stalemate eliminate a player. Eliminated pieces turn gray and are worth zero points.</p>
                 </details>
+                <details><summary>Bughouse rules</summary>
+                    <p>Two boards run at once. Your partner plays the opposite color on the other board. Captures go into their reserve, and either board can decide the match.</p>
+                </details>
                 <p id="four-player-error" role="alert"></p>
             </section>
             <div>
                 <div id="four-player-board" class="four-player-board" role="group" aria-label="Four-player chessboard" hidden></div>
+                <section id="bughouse-boards" hidden>
+                    <div class="bughouse-board-grid">
+                        <section aria-labelledby="bughouse-a-label">
+                            <h2 id="bughouse-a-label">Board A</h2>
+                            <p id="bughouse-a-upper"></p>
+                            <div class="board-pair"><div class="lichess-board" id="bughouse-a-board"></div><div class="board board-green" id="bughouse-a-fallback"></div></div>
+                            <p id="bughouse-a-lower"></p>
+                        </section>
+                        <section aria-labelledby="bughouse-b-label">
+                            <h2 id="bughouse-b-label">Board B</h2>
+                            <p id="bughouse-b-upper"></p>
+                            <div class="board-pair"><div class="lichess-board" id="bughouse-b-board"></div><div class="board board-green" id="bughouse-b-fallback"></div></div>
+                            <p id="bughouse-b-lower"></p>
+                        </section>
+                    </div>
+                    <form id="bughouse-move" hidden>
+                        <label for="bughouse-notation">Move</label>
+                        <input id="bughouse-notation" maxlength="30" required autocomplete="off" placeholder="Nf3, g1f3 or N@f3">
+                        <button type="submit">Play move</button>
+                    </form>
+                    <form id="bughouse-drop" hidden>
+                        <label for="bughouse-drop-role">Reserve piece</label><select id="bughouse-drop-role" required></select>
+                        <label for="bughouse-drop-square">Square</label><select id="bughouse-drop-square" required></select>
+                        <button type="submit">Drop piece</button>
+                    </form>
+                    <form id="bughouse-promotion" hidden>
+                        <label for="bughouse-promotion-role">Promote to</label>
+                        <select id="bughouse-promotion-role"><option value="q">Queen</option><option value="r">Rook</option><option value="b">Bishop</option><option value="n">Knight</option></select>
+                        <button type="submit">Play move</button><button type="button" id="bughouse-promotion-cancel">Cancel</button>
+                    </form>
+                </section>
                 <form id="four-player-promotion" class="panel" hidden>
                     <label for="four-player-role">Promote to</label>
                     <select id="four-player-role"><option value="q">Queen</option><option value="r">Rook</option><option value="b">Bishop</option><option value="n">Knight</option></select>

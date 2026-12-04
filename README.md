@@ -39,6 +39,8 @@ In Teams, Red and Yellow face Blue and Green. In Free-for-All, all other players
 
 Shatranj and Chaturanga use ferzes and alfils in place of queens and bishops. Both sets of rules use single-step pawns, ferz-only promotion, and a loss by stalemate. Shatranj also adjudicates a bare king. In Hoppel-Poppel, knights and bishops exchange their capture patterns and keep their normal quiet moves. All three modes support PGN export and interactive review.
 
+Select **Bughouse** in 4 Player Chess to play on two boards. Captures supply your partner's reserve on the other board. You can drop a piece with the reserve controls, with notation like `N@f3`, or with `/chess fourplayer drop` in Discord. Each board has its own clocks, and the first unblockable checkmate or timeout decides the match. Bughouse has a separate rated pool and supports public, private, and quick-pairing rooms.
+
 Set a unique username in Settings or with `/chess username` before playing. You can look up players by `@username`. Your account UID stays the same. In **Analysis**, play from the starting board or import a PGN or FEN, then play or type alternative moves and download the resulting PGN. The move tree stays in your browser. When you ask Stockfish 19 to evaluate a standard position, only the selected position is sent to the server.
 
 Find players by display name, `@username`, or UID under **Friends** or with `/chess friends search`. The recipient accepts the request in either client. Challenge a friend from their profile or enter an exact `@username` or UID in the lobby.

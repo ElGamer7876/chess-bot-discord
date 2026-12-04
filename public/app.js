@@ -278,6 +278,7 @@ async function loadChessground() {
         boardLibrary.Chessground(byId('preview-lichess'), { fen: startFen, viewOnly: true, drawable: { enabled: false } });
         if (game) showGame(game);
         playModes?.onBoardReady();
+        fourPlayer?.onBoardReady();
         tv?.onBoardReady();
         positionReview?.open();
     } catch {
@@ -1477,8 +1478,9 @@ async function initialize() {
         if (game) showGame(game);
     });
     void loadChessground();
-    import('/four-player.js?v=3').then(({ createFourPlayer }) => {
-        fourPlayer = createFourPlayer({ api, navigate, signedIn: () => !!profile, embedded });
+    import('/four-player.js?v=4').then(({ createFourPlayer }) => {
+        fourPlayer = createFourPlayer({ api, navigate, signedIn: () => !!profile, embedded, boardLibrary: () => boardLibrary,
+            renderSquares: board, promotionMove });
         const current = fourPlayerPath.exec(location.pathname);
         fourPlayer.onRoute(!!current, current?.[1]);
     }).catch(() => { byId('four-player-error').textContent = 'The four-player board could not load. Reload and try again.'; });

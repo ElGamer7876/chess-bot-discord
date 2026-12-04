@@ -4,12 +4,13 @@ const { GameError } = require('./game.mjs');
 const { ratingChange } = require('./elo.cjs');
 const { colors, squareName, parseSquare, newPosition, inCheck, legalMoves, applyMove, repetitionKey } = require('./four-player-rules.cjs');
 const { applyFfaMove, resolveFfaTurn, forfeitFfaSeat } = require('./four-player-ffa.cjs');
+const { startBughouse, expireBughouse, resignBughouse, makeBughouseMove, bughouseView } = require('./bughouse.mjs');
 
 const openingMs = 30_000;
 const roomLifetime = 24 * 60 * 60 * 1000;
 const quickLifetime = 10 * 60 * 1000;
 const controls = { '3+2': [3, 2], '5+2': [5, 2], '10+5': [10, 5] };
-const ratingPool = state => state.mode === 'ffa' ? 'ffa:' + state.control : state.control;
+const ratingPool = state => state.mode && state.mode !== 'teams' ? state.mode + ':' + state.control : state.control;
 
 function finish(state, winner, reason) {
     state.status = reason === 'opening timeout' || reason === 'opening resignation' ? 'cancelled' : 'finished';
@@ -24,6 +25,7 @@ function expire(state, now) {
         return true;
     }
     if (state.status !== 'active') return false;
+    if (state.mode === 'bughouse') return expireBughouse(state, now);
     const { turn } = state.position;
     const elapsed = now - state.startedTurnAt;
     if (state.history.length < 4 && elapsed >= openingMs) {
@@ -46,8 +48,11 @@ function startRoom(state, now) {
             [state.seats[last], state.seats[pick]] = [state.seats[pick], state.seats[last]];
         }
     }
-    state.position = newPosition(state.mode);
-    state.repetitions[repetitionKey(state.position)] = 1;
+    if (state.mode === 'bughouse') startBughouse(state, now);
+    else {
+        state.position = newPosition(state.mode);
+        state.repetitions[repetitionKey(state.position)] = 1;
+    }
     state.status = 'active';
     state.startedTurnAt = now;
 }
@@ -116,12 +121,12 @@ function makeMove(state, input, now) {
 function view(code, state, viewer, now, players) {
     const seat = viewer == null ? -1 : state.seats.indexOf(viewer);
     const { position, status, history } = state;
-    const opening = status === 'active' && history.length < 4;
+    const opening = position && status === 'active' && history.length < 4;
     const clocks = state.clocks.slice();
     const turn = position?.turn ?? null;
-    if (status === 'active' && !opening) clocks[turn] = Math.max(0, clocks[turn] - (now - state.startedTurnAt));
+    if (position && status === 'active' && !opening) clocks[turn] = Math.max(0, clocks[turn] - (now - state.startedTurnAt));
     const moves = {};
-    if (status === 'active' && seat === turn) {
+    if (position && status === 'active' && seat === turn) {
         for (const move of legalMoves(position)) {
             const from = squareName(move.from);
             const to = squareName(move.to);
@@ -137,6 +142,7 @@ function view(code, state, viewer, now, players) {
         host: 'owner' in state ? !!viewer && state.owner === viewer : seat === 0,
         rated: state.rated === true, public: state.visibility === 'public', quick: state.quick === true,
         mode: state.mode || 'teams',
+        ...(state.mode === 'bughouse' && bughouseView(state, seat, now)),
         ...(state.mode === 'ffa' && { points: state.points, eliminated: position?.eliminated || [], resigned: position?.resigned || [] }),
         ratings: state.ratings || null, reason: state.reason, serverTime: now,
         openingDeadline: opening ? state.startedTurnAt + openingMs : null,
@@ -163,7 +169,7 @@ function roomState(actor, input, quick = false) {
     if (input.rated !== undefined && typeof input.rated !== 'boolean') throw new GameError('Choose rated or casual.');
     if (input.visibility !== undefined && !['public','private'].includes(input.visibility)) throw new GameError('Choose public or private.');
     const mode = input.mode ?? 'teams';
-    if (!['teams', 'ffa'].includes(mode)) throw new GameError('Choose Teams or Free-for-All.');
+    if (!['teams', 'ffa', 'bughouse'].includes(mode)) throw new GameError('Choose Teams, Free-for-All, or Bughouse.');
     const [minutes, increment] = controls[input.control];
     return { control: input.control, status: 'waiting', createdAt: Date.now(), seats: [actor.uid, null, null, null],
         owner: quick ? null : actor.uid, visibility: quick ? 'public' : input.visibility, rated: input.rated === true, quick, mode,
@@ -246,13 +252,16 @@ async function fourPlayerRoom(code, viewer, input) {
                 } else {
                     if (state.status !== 'active') throw new GameError('This game is not active.', 409);
                     if (input.operation === 'resign') {
-                        if (state.mode === 'ffa') {
+                        if (state.mode === 'bughouse') resignBughouse(state, seat, now);
+                        else if (state.mode === 'ffa') {
                             if (state.position.eliminated.includes(seat) || state.position.resigned.includes(seat)) {
                                 throw new GameError('You are already out of the game.', 409);
                             }
                             forfeitFfaSeat(state, seat, now, 'resignation');
                         } else if (state.history.length < 4) finish(state, null, 'opening resignation');
                         else finish(state, 1 - seat % 2, 'resignation');
+                    } else if (state.mode === 'bughouse' && ['move', 'drop'].includes(input.operation)) {
+                        makeBughouseMove(state, seat, input, now);
                     } else if (input.operation === 'move') {
                         if (seat !== state.position.turn) throw new GameError('It is not your turn.', 409);
                         makeMove(state, input, now);

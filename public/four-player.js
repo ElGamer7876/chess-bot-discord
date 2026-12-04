@@ -1,6 +1,8 @@
+import { createBughouseView } from '/bughouse.js?v=1';
+
 const colors = ['Red', 'Blue', 'Yellow', 'Green'];
 const sides = ['Red and Yellow', 'Blue and Green'];
-const modeName = mode => mode === 'ffa' ? 'Free-for-All' : 'Teams';
+const modeName = mode => ({ ffa: 'Free-for-All', bughouse: 'Bughouse' }[mode] || 'Teams');
 const points = value => value.toLocaleString('en', { maximumFractionDigits: 1 });
 const roles = { k: ['♚', 'king'], q: ['♛', 'queen'], r: ['♜', 'rook'], b: ['♝', 'bishop'], n: ['♞', 'knight'], p: ['♟', 'pawn'] };
 const files = 'abcdefghijklmn';
@@ -19,7 +21,7 @@ function clock(ms) {
     return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
 }
 
-export function createFourPlayer({ api, navigate, signedIn, embedded }) {
+export function createFourPlayer({ api, navigate, signedIn, embedded, boardLibrary, renderSquares, promotionMove }) {
     const board = byId('board');
     const cells = [];
     const seats = colors.map((color, index) => {
@@ -47,6 +49,7 @@ export function createFourPlayer({ api, navigate, signedIn, embedded }) {
     let messages;
     let moves;
     let livePublic = false;
+    const bughouse = createBughouseView({ boardLibrary, renderSquares, promotionMove, onAction: action });
 
     for (let y = 13; y >= 0; y--) {
         for (let x = 0; x < 14; x++) {
@@ -101,8 +104,10 @@ export function createFourPlayer({ api, navigate, signedIn, embedded }) {
         const elapsed = performance.now() - receivedAt;
         const opening = state.openingDeadline && state.status === 'active';
         for (const [index, seat] of seats.entries()) {
-            const running = state.status === 'active' && state.turn === index;
-            const remaining = running && opening ? state.openingDeadline - state.serverTime - elapsed :
+            const playing = state.boards?.find(board => board.turn === index);
+            const running = state.status === 'active' && (state.turn === index || !!playing);
+            const deadline = playing?.openingDeadline || (opening ? state.openingDeadline : null);
+            const remaining = running && deadline ? deadline - state.serverTime - elapsed :
                 state.clocks[index] - (running ? elapsed : 0);
             seat.time.textContent = state.seats[index] ? clock(remaining) : '';
         }
@@ -115,6 +120,7 @@ export function createFourPlayer({ api, navigate, signedIn, embedded }) {
         const joined = state?.seat >= 0;
         const occupied = state?.seats.filter(Boolean).length;
         const ffa = state?.mode === 'ffa';
+        const bughouseBoard = state?.boards?.[state.seat >= 0 ? Math.floor(state.seat / 2) : 0];
         const out = state?.eliminated?.includes(state.seat) || state?.resigned?.includes(state.seat);
         let status = 'Find players or invite three friends.';
         if (!state && room) status = 'Loading room…';
@@ -122,6 +128,8 @@ export function createFourPlayer({ api, navigate, signedIn, embedded }) {
             (state.rated ? 'Rated' : 'Casual');
         if (active) status = 'Your turn' + (state.checked === state.turn ? ' · In check' : '');
         if (active && state.turn !== state.seat) status = colors[state.turn] + ' to move' + (state.checked === state.turn ? ' · In check' : '');
+        if (active && bughouseBoard) status = (bughouseBoard.turn === state.seat ? 'Your turn' :
+            state.seats[bughouseBoard.turn].name + ' to move') + (bughouseBoard.check ? ' · In check' : '');
         if (state?.status === 'finished') status = (state.winner == null ? 'Draw' :
             (ffa ? colors[state.winner] + ' wins' : sides[state.winner] + ' win')) + ' · ' + state.reason;
         if (state?.status === 'cancelled') status = 'Game cancelled · ' + state.reason;
@@ -139,12 +147,13 @@ export function createFourPlayer({ api, navigate, signedIn, embedded }) {
         byId('resign').hidden = !active || !joined || out;
         byId('seats').hidden = !state;
         byId('promotion').hidden = !promotion || !active;
-        byId('history').hidden = !state?.board;
+        byId('history').hidden = !state?.board && !state?.boards;
         byId('chat').hidden = !active || !joined || ffa;
         board.hidden = !state?.board;
         for (const button of document.querySelectorAll('.four-player-controls button:not(#four-player-copy), #four-player-promotion button, #four-player-chat button')) {
             button.disabled = busy;
         }
+        bughouse.update(state?.mode === 'bughouse' ? state : undefined, busy);
         if (!state) return;
         for (const [index, seat] of seats.entries()) {
             seat.name.textContent = state.seats[index]?.name || 'Open seat';
@@ -157,12 +166,12 @@ export function createFourPlayer({ api, navigate, signedIn, embedded }) {
             const rating = state.ratings?.[index];
             if (rating) seat.name.textContent += ' · ' + rating.before + ' → ' + rating.after;
             else if (state.rated && state.seats[index]?.elo != null) seat.name.textContent += ' · ' + state.seats[index].elo + ' Elo';
-            seat.row.dataset.running = String(active && state.turn === index);
+            seat.row.dataset.running = String(active && (state.turn === index || !!state.boards?.some(board => board.turn === index)));
         }
         renderClocks();
-        if (!state.board) return;
+        if (!state.board && !state.boards) return;
         const boardKey = [state.ply, state.status, state.seat, selected, state.eliminated, state.resigned].join('|');
-        if (boardKey !== painted) {
+        if (state.board && boardKey !== painted) {
             painted = boardKey;
             for (const { x, y, node } of cells) {
                 const [column, row] = coordinates(x, y, state.seat);
@@ -185,7 +194,8 @@ export function createFourPlayer({ api, navigate, signedIn, embedded }) {
             list.start = state.ply - state.history.length + 1;
             list.replaceChildren(...state.history.map(move => {
                 const item = document.createElement('li');
-                item.textContent = colors[move.color] + ' ' + move.from + '–' + move.to + (move.promotion ? '=' + move.promotion.toUpperCase() : '');
+                item.textContent = state.boards ? (move.board === 0 ? 'A' : 'B') + ' · ' + move.san :
+                    colors[move.color] + ' ' + move.from + '–' + move.to + (move.promotion ? '=' + move.promotion.toUpperCase() : '');
                 return item;
             }));
             list.scrollTop = list.scrollHeight;
@@ -306,6 +316,7 @@ export function createFourPlayer({ api, navigate, signedIn, embedded }) {
         render();
     });
     return {
+        onBoardReady: render,
         onRoute(active, code) {
             clearInterval(timer);
             room = code;
@@ -332,3 +343,4 @@ export function createFourPlayer({ api, navigate, signedIn, embedded }) {
         },
     };
 }
+

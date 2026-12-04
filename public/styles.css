@@ -357,6 +357,14 @@ footer{border-top:1px solid var(--border);padding-block:1rem;font-size:.9rem}
 .four-player-seats time { font:700 1rem Roboto,system-ui,sans-serif; font-variant-numeric:tabular-nums; }
 .four-player-history ol { max-height:13rem; overflow:auto; padding-inline-start:1.6rem; }
 .four-player-history li { overflow-wrap:anywhere; }
+.bughouse-board-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr)); gap:1rem; }
+.bughouse-board-grid h2 { font-size:1.15rem; }
+.bughouse-board-grid p { margin:.45rem 0; overflow-wrap:anywhere; }
+.bughouse-board-grid .board-pair[data-library=false] .lichess-board { display:none; }
+:root .bughouse-board-grid .square:disabled { opacity:1; }
+:root .bughouse-board-grid .board-pair[data-library=false] .board-green { display:grid; }
+#bughouse-boards form { display:flex; flex-wrap:wrap; align-items:center; gap:.45rem; margin-block:.65rem; }
+#bughouse-boards form input { min-width:0; max-width:100%; }
 .four-player-board {
     display:grid;
     grid-template-columns:repeat(14,minmax(0,1fr));
