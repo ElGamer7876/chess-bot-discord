@@ -413,6 +413,28 @@ function setup(secret = configuredSecret()) {
         }
     }
 
+    async function deliverFourPlayerNotices(client) {
+        const path = '/api/bot/notifications/four-player';
+        const notices = await request(path, {});
+        const labels = { teams: 'Teams', ffa: 'Free-for-All', bughouse: 'Bughouse', chaturaji: 'Chaturaji' };
+        for (const notice of notices) {
+            let disposition = 'done';
+            try {
+                const board = new ButtonBuilder().setLabel('Open board').setStyle(ButtonStyle.Link)
+                    .setURL(new URL('/four-player/' + notice.code, site).href);
+                await client.users.send(notice.discord_id, {
+                    content: (labels[notice.mode] || 'Four-player chess') + ' has started.',
+                    components: [new ActionRowBuilder().addComponents(board)], allowedMentions: noMentions,
+                    nonce: createHash('sha256').update('four:' + notice.code + ':' + notice.uid).digest('hex').slice(0, 24),
+                    enforceNonce: true,
+                });
+            } catch (error) {
+                if (![50007, 10013].includes(Number(error.code))) disposition = 'retry';
+            }
+            await request(path + '/finish', { code: notice.code, uid: notice.uid, disposition }).catch(() => {});
+        }
+    }
+
     async function notify(client) {
         if (!secret || noticesInFlight) return;
         noticesInFlight = true;
@@ -420,6 +442,7 @@ function setup(secret = configuredSecret()) {
             await Promise.allSettled([
                 deliverNotices(client, '/api/bot/notifications'),
                 deliverNotices(client, '/api/bot/notifications/daily'),
+                deliverFourPlayerNotices(client),
             ]);
         } finally {
             noticesInFlight = false;

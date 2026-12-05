@@ -10,7 +10,7 @@ const { lobbyCounts, lobbyAction } = require('./lobby.cjs');
 const { readChat, postChat } = require('./chat.cjs');
 const { engineAvailable, engineStatus, botGame, playEngineTurn, analyzeGame, analyzePosition } = require('./engine.mjs');
 const { nextPuzzle, tryPuzzle } = require('./puzzles.mjs');
-const { webNotices, readNotice, leaseDiscordNotices, finishDiscordNotice } = require('./notifications.cjs');
+const { webNotices, readNotice, leaseDiscordNotices, finishDiscordNotice, leaseFourPlayerNotices, finishFourPlayerNotice } = require('./notifications.cjs');
 const { leaseDailyNotices, finishDailyNotice } = require('./daily-notices.cjs');
 const { reportFairPlay, scanFairPlayGame, fairPlayReview } = require('./fair-play.mjs');
 const { liveGames, liveFourPlayerGames } = require('./tv.cjs');
@@ -409,6 +409,11 @@ app.post('/api/bot/notifications/daily/finish', asyncRoute(async (req, res) => {
     await finishDailyNotice(req.body);
     res.sendStatus(204);
 }));
+app.post('/api/bot/notifications/four-player', asyncRoute(async (_req, res) => res.json(await leaseFourPlayerNotices())));
+app.post('/api/bot/notifications/four-player/finish', asyncRoute(async (req, res) => {
+    await finishFourPlayerNotice(req.body);
+    res.sendStatus(204);
+}));
 app.post('/api/bot/friends', asyncRoute(async (req, res) => {
     const { actor, operation, uid, query } = req.body || {};
     if (typeof actor?.name !== 'string') throw new GameError('Invalid Discord identity.');
@@ -496,3 +501,4 @@ if (require.main === module) {
 }
 
 module.exports = app;
+

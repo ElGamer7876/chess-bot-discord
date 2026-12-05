@@ -184,6 +184,10 @@ CREATE TABLE IF NOT EXISTS four_player_notifications (
     read_at timestamptz,
     PRIMARY KEY (code, uid)
 );
+ALTER TABLE four_player_notifications ADD COLUMN IF NOT EXISTS dm_finished_at timestamptz;
+ALTER TABLE four_player_notifications ADD COLUMN IF NOT EXISTS dm_lease timestamptz;
+CREATE INDEX IF NOT EXISTS four_player_notifications_delivery_idx ON four_player_notifications (created_at)
+WHERE dm_finished_at IS NULL;
 
 CREATE INDEX IF NOT EXISTS four_player_bughouse_engine_queue
 ON four_player_rooms (((state->'engine'->>'lastAt')::bigint), code)
@@ -192,6 +196,9 @@ WHERE state->>'status' = 'active' AND state ? 'engine' AND state->>'mode' = 'bug
 CREATE INDEX IF NOT EXISTS four_player_engine_queue
 ON four_player_rooms (((state->'engine'->>'lastAt')::bigint), code)
 WHERE state->>'status' = 'active' AND state ? 'engine' AND state->>'mode' IN ('teams', 'ffa');
+CREATE INDEX IF NOT EXISTS four_player_engine_queue_v2
+ON four_player_rooms (((state->'engine'->>'lastAt')::bigint), code)
+WHERE state->>'status' = 'active' AND state ? 'engine' AND state->>'mode' IN ('teams', 'ffa', 'chaturaji');
 
 CREATE TABLE IF NOT EXISTS four_player_ratings (
     uid bigint NOT NULL REFERENCES players(uid),
@@ -200,3 +207,4 @@ CREATE TABLE IF NOT EXISTS four_player_ratings (
     played integer NOT NULL DEFAULT 0,
     PRIMARY KEY (uid, control)
 );
+

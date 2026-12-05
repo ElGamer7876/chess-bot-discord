@@ -38,4 +38,29 @@ async function finishDiscordNotice({ game, uid, disposition } = {}) {
         [validId(game), validId(uid, 'a UID'), disposition]);
 }
 
-module.exports = { webNotices, readNotice, leaseDiscordNotices, finishDiscordNotice };
+async function leaseFourPlayerNotices() {
+    const { rows } = await db.query(`WITH due AS (
+        SELECT n.code, n.uid, p.discord_id, r.state->>'mode' AS mode
+        FROM four_player_notifications n JOIN players p ON p.uid = n.uid
+        JOIN four_player_rooms r ON r.code = n.code
+        WHERE n.dm_finished_at IS NULL AND (n.dm_lease IS NULL OR n.dm_lease < now())
+            AND p.discord_id ~ '^[0-9]{16,22}$' AND p.preferences->>'discordNotices' IS DISTINCT FROM 'false'
+            AND r.state->>'status' = 'active' AND n.created_at >= now() - interval '15 minutes'
+        ORDER BY n.created_at LIMIT 8 FOR UPDATE OF n SKIP LOCKED)
+        UPDATE four_player_notifications n SET dm_lease = now() + interval '1 minute' FROM due
+        WHERE n.code = due.code AND n.uid = due.uid
+        RETURNING due.code, due.uid, due.discord_id, due.mode`);
+    return rows;
+}
+
+async function finishFourPlayerNotice({ code, uid, disposition } = {}) {
+    if (typeof code !== 'string' || !/^[a-f0-9]{32}$/.test(code) || !['done', 'retry'].includes(disposition)) {
+        throw new GameError('Invalid notification result.');
+    }
+    await db.query(`UPDATE four_player_notifications
+        SET dm_finished_at = CASE WHEN $3 = 'done' THEN now() ELSE NULL END, dm_lease = now() + interval '30 seconds'
+        WHERE code = $1 AND uid = $2 AND dm_finished_at IS NULL`, [code, validId(uid, 'a UID'), disposition]);
+}
+
+module.exports = { webNotices, readNotice, leaseDiscordNotices, finishDiscordNotice, leaseFourPlayerNotices, finishFourPlayerNotice };
+
