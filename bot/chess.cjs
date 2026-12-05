@@ -27,7 +27,7 @@ const teamClock = option => option.setName('clock').setDescription('Time per sea
     .addChoices(...['3+2', '5+2', '10+5'].map(value => ({ name: value, value })));
 const teamRated = option => option.setName('rated').setDescription('Update your rating in this mode');
 const fourMode = option => option.setName('mode').setDescription('Choose the four-player rules')
-    .addChoices({ name: 'Teams', value: 'teams' }, { name: 'Free-for-All', value: 'ffa' }, { name: 'Bughouse', value: 'bughouse' });
+    .addChoices({ name: 'Teams', value: 'teams' }, { name: 'Free-for-All', value: 'ffa' }, { name: 'Bughouse', value: 'bughouse' }, { name: 'Chaturaji', value: 'chaturaji' });
 const data = new SlashCommandBuilder()
     .setName('chess')
     .setDescription('Play and view chess games')
@@ -149,7 +149,7 @@ function fourRoomCode(input) {
 }
 
 function renderFourRoom(room) {
-    const ffa = room.mode === 'ffa';
+    const ffa = ['ffa', 'chaturaji'].includes(room.mode);
     const bughouse = room.mode === 'bughouse';
     const link = new ButtonBuilder().setLabel('Open board').setStyle(ButtonStyle.Link)
         .setURL(new URL('/four-player/' + room.code, site).href);
@@ -176,7 +176,7 @@ function renderFourRoom(room) {
             room.rated && seat.elo != null ? ' · ' + seat.elo + ' Elo' : '';
         return fourColors[index] + ' · ' + safeName(seat.name) + ' · ' + clock(Math.max(0, time)) + score + elo;
     });
-    const lines = ['**4 Player Chess · ' + (bughouse ? 'Bughouse' : ffa ? 'Free-for-All' : 'Teams') + ' · ' + room.control + ' · ' +
+    const lines = ['**4 Player Chess · ' + (bughouse ? 'Bughouse' : room.mode === 'chaturaji' ? 'Chaturaji' : ffa ? 'Free-for-All' : 'Teams') + ' · ' + room.control + ' · ' +
         (room.rated ? 'Rated' : 'Casual') + '**', status, ...seats];
     if (room.lastMove) lines.push('Last move: ' + (bughouse ? room.lastMove.san : room.lastMove.from + '–' + room.lastMove.to));
     for (const [index, board] of (room.boards || []).entries()) {
@@ -203,16 +203,17 @@ function renderBoard(fen, duck) {
 }
 
 function renderFourBoard(board) {
-    const rows = Array.from({ length: 14 }, (_, row) => {
-        const y = 13 - row;
-        const squares = Array.from({ length: 14 }, (_, x) => {
-            if ((x < 3 || x > 10) && (y < 3 || y > 10)) return '  ';
-            const piece = board[y * 14 + x];
+    const size = board.length === 64 ? 8 : 14;
+    const rows = Array.from({ length: size }, (_, row) => {
+        const y = size - 1 - row;
+        const squares = Array.from({ length: size }, (_, x) => {
+            if (size === 14 && (x < 3 || x > 10) && (y < 3 || y > 10)) return '  ';
+            const piece = board[y * size + x];
             return piece ? (piece.dead ? 'x' : fourColors[piece.color][0]) + piece.role.toUpperCase() : '· ';
         });
         return String(y + 1).padStart(2) + ' ' + squares.join(' ');
     });
-    return ['```', ...rows, '   ' + [...'abcdefghijklmn'].map(file => file + ' ').join(' '), '```'].join('\n');
+    return ['```', ...rows, '   ' + [...'abcdefghijklmn'.slice(0, size)].map(file => file + ' ').join(' '), '```'].join('\n');
 }
 
 function pocketLabel(pocket) {
@@ -541,7 +542,7 @@ function setup(secret = configuredSecret()) {
             }
             if (command === 'continue') {
                 const games = await request('/api/bot/continue', { actor: actor(interaction.user), includeFour: true });
-                const names = { teams: 'Teams', ffa: 'Free-for-All', bughouse: 'Bughouse' };
+                const names = { teams: 'Teams', ffa: 'Free-for-All', bughouse: 'Bughouse', chaturaji: 'Chaturaji' };
                 const lines = games.slice(0, 8).map(game => game.fourPlayer ?
                     '[' + (names[game.mode] || 'Four-player') + '](' + new URL('/four-player/' + game.code, site).href + ') · ' +
                         game.control + ' · ' + (game.status === 'active' ? 'In progress' : 'Waiting') :
@@ -615,3 +616,4 @@ function setup(secret = configuredSecret()) {
 }
 
 module.exports = { setup };
+

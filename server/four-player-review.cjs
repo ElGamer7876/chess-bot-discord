@@ -2,6 +2,7 @@ const { GameError } = require('./game.mjs');
 const { newPosition, parseSquare, legalMoves, applyMove, repetitionKey } = require('./four-player-rules.cjs');
 const { applyFfaMove, resolveFfaTurn, forfeitFfaSeat } = require('./four-player-ffa.cjs');
 const { startBughouse, makeBughouseMove } = require('./bughouse.mjs');
+const chaturaji = require('./chaturaji-rules.cjs');
 
 function firstReviewPly(state) {
     return state.mode === 'ffa' && state.position?.resigned?.length && !state.forfeits ? state.history.length : 0;
@@ -14,6 +15,20 @@ function replayFourPlayer(state, ply) {
     if (next.mode === 'bughouse') {
         startBughouse(next, 0);
         for (const move of state.history.slice(0, ply)) makeBughouseMove(next, move.color, { move: move.san }, 0);
+        return next;
+    }
+    if (next.mode === 'chaturaji') {
+        next.position = chaturaji.newPosition();
+        const forfeits = state.forfeits || [];
+        let cursor = 0;
+        for (let index = 0; index <= ply; index++) {
+            while (forfeits[cursor]?.ply === index) next.position = chaturaji.forfeit(next.position, forfeits[cursor++].seat);
+            if (index === ply) break;
+            const move = state.history[index];
+            next.position = chaturaji.applyMove(next.position, { from: chaturaji.parseSquare(move.from), to: chaturaji.parseSquare(move.to) });
+            next.history.push(move);
+        }
+        next.points = next.position.points;
         return next;
     }
     next.position = newPosition(next.mode);
@@ -44,3 +59,4 @@ function replayFourPlayer(state, ply) {
 }
 
 module.exports = { firstReviewPly, replayFourPlayer };
+

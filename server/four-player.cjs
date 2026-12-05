@@ -10,6 +10,7 @@ const { legalEngineMove } = require('./engine-variants.mjs');
 const { variantPosition } = require('./variant-rules.mjs');
 const { fourPlayerEngines, fourPlayerEngineAvailable, searchFourPlayer } = require('./four-player-engine.cjs');
 const { firstReviewPly, replayFourPlayer } = require('./four-player-review.cjs');
+const chaturaji = require('./chaturaji-rules.cjs');
 
 const openingMs = 30_000;
 const roomLifetime = 24 * 60 * 60 * 1000;
@@ -34,12 +35,14 @@ function expire(state, now) {
     const { turn } = state.position;
     const elapsed = now - state.startedTurnAt;
     if (state.history.length < 4 && elapsed >= openingMs) {
-        if (state.mode === 'ffa') forfeitFfaSeat(state, turn, now, 'timeout');
+        if (state.mode === 'chaturaji') forfeitChaturaji(state, turn, now);
+        else if (state.mode === 'ffa') forfeitFfaSeat(state, turn, now, 'timeout');
         else finish(state, null, 'opening timeout');
     }
     else if (state.history.length >= 4 && elapsed >= state.clocks[turn]) {
         state.clocks[turn] = 0;
-        if (state.mode === 'ffa') forfeitFfaSeat(state, turn, now, 'timeout');
+        if (state.mode === 'chaturaji') forfeitChaturaji(state, turn, now);
+        else if (state.mode === 'ffa') forfeitFfaSeat(state, turn, now, 'timeout');
         else finish(state, 1 - turn % 2, 'timeout');
     } else return false;
     return true;
@@ -54,6 +57,10 @@ function startRoom(state, now) {
         }
     }
     if (state.mode === 'bughouse') startBughouse(state, now);
+    else if (state.mode === 'chaturaji') {
+        state.position = chaturaji.newPosition();
+        state.repetitions[chaturajiKey(state.position)] = 1;
+    }
     else {
         state.position = newPosition(state.mode);
         state.repetitions[repetitionKey(state.position)] = 1;
@@ -72,7 +79,7 @@ async function recordFourPlayerStart(client, code, state) {
 async function recordRoomRatings(client, state) {
     const penalty = state.penalizedSeat;
     if (!state.rated || (state.status !== 'finished' && penalty === undefined) || state.ratings) return;
-    const ffa = state.mode === 'ffa';
+    const ffa = ['ffa', 'chaturaji'].includes(state.mode);
     const args = [state.seats.filter(uid => !state.engine?.uids.includes(uid)), ratingPool(state)];
     await client.query(`INSERT INTO four_player_ratings (uid, control)
         SELECT uid, $2 FROM unnest($1::bigint[]) AS uid ORDER BY uid ON CONFLICT DO NOTHING`, args);
@@ -103,8 +110,44 @@ async function recordRoomRatings(client, state) {
     }
 }
 
+function chaturajiKey(position) {
+    return JSON.stringify([position.turn, position.board, position.eliminated]);
+}
+
+function finishChaturaji(state) {
+    if (!state.position.finished) return;
+    const highest = Math.max(...state.position.points);
+    const leaders = state.position.points.flatMap((points, seat) => points === highest ? [seat] : []);
+    finish(state, leaders.length === 1 ? leaders[0] : null, 'most points');
+}
+
+function forfeitChaturaji(state, seat, now) {
+    state.forfeits.push({ seat, ply: state.history.length });
+    const wasTurn = seat === state.position.turn;
+    state.position = chaturaji.forfeit(state.position, seat);
+    state.points = state.position.points;
+    if (wasTurn) state.startedTurnAt = now;
+    finishChaturaji(state);
+}
+
 function makeMove(state, input, now) {
     const { position } = state;
+    if (state.mode === 'chaturaji') {
+        const from = chaturaji.parseSquare(input.from);
+        const to = chaturaji.parseSquare(input.to);
+        if (!chaturaji.legalMoves(position, from).some(move => move.to === to)) throw new GameError('That move is illegal.');
+        const turn = position.turn;
+        if (state.history.length >= 4) state.clocks[turn] += state.increment * 1000 - (now - state.startedTurnAt);
+        state.position = chaturaji.applyMove(position, { from, to });
+        state.points = state.position.points;
+        state.history.push({ from: input.from, to: input.to, color: turn });
+        state.startedTurnAt = now;
+        const key = chaturajiKey(state.position);
+        state.repetitions[key] = (state.repetitions[key] || 0) + 1;
+        if (state.repetitions[key] >= 3) state.position.finished = true;
+        finishChaturaji(state);
+        return;
+    }
     const from = parseSquare(input.from);
     const to = parseSquare(input.to);
     const move = from >= 0 && to >= 0 && [...legalMoves(position, from)].find(candidate =>
@@ -142,15 +185,16 @@ function view(code, state, viewer, now, players) {
     if (position && status === 'active' && !opening) clocks[turn] = Math.max(0, clocks[turn] - (now - state.startedTurnAt));
     const moves = {};
     if (position && status === 'active' && seat === turn) {
-        for (const move of legalMoves(position)) {
-            const from = squareName(move.from);
-            const to = squareName(move.to);
+        const rules = state.mode === 'chaturaji' ? chaturaji : { legalMoves, squareName };
+        for (const move of rules.legalMoves(position)) {
+            const from = rules.squareName(move.from);
+            const to = rules.squareName(move.to);
             moves[from] ??= {};
             moves[from][to] ??= [];
             if (move.promotion) moves[from][to].push(move.promotion);
         }
     }
-    const checked = position && status === 'active' && inCheck(position, turn) ? turn : null;
+    const checked = position && status === 'active' && state.mode !== 'chaturaji' && inCheck(position, turn) ? turn : null;
     return { code, status, seat, turn, checked, moves, clocks, control: state.control, winner: state.winner,
         seats: state.seats.map(uid => uid ? (players.get(uid) || { uid, name: 'Deleted player' }) : null),
         board: position?.board, lastMove: history.at(-1), history: history.slice(-100), ply: history.length,
@@ -158,11 +202,11 @@ function view(code, state, viewer, now, players) {
         rated: state.rated === true, public: state.visibility === 'public', quick: state.quick === true,
         mode: state.mode || 'teams', engine: state.engine?.id,
         ...(state.mode === 'bughouse' && bughouseView(state, seat, now)),
-        ...(state.mode === 'ffa' && { points: state.points, eliminated: position?.eliminated || [], resigned: position?.resigned || [] }),
+        ...(['ffa', 'chaturaji'].includes(state.mode) && { points: state.points, eliminated: position?.eliminated || [], resigned: position?.resigned || [] }),
         ratings: state.ratings || null, reason: state.reason, serverTime: now,
         ...(status === 'finished' && { firstReviewPly: firstReviewPly(state) }),
         openingDeadline: opening ? state.startedTurnAt + openingMs : null,
-        chat: seat >= 0 ? state.chat.filter(message => message.color % 2 === seat % 2) : [],
+        chat: seat >= 0 ? state.chat.filter(message => state.mode === 'chaturaji' || message.color % 2 === seat % 2) : [],
     };
 }
 
@@ -195,6 +239,7 @@ async function lockActivePlayer(client, uid) {
 async function createBotRoom(actor, state, input) {
     const bughouse = state.mode === 'bughouse';
     const engine = bughouse ? { id: 'fairy-stockfish', name: 'Fairy-Stockfish' } : fourPlayerEngines[state.mode];
+    if (!engine) throw new GameError('A bot is not available for this mode yet.', 503);
     if (input.engine !== undefined && input.engine !== engine.id) {
         throw new GameError('This mode uses ' + engine.name + '.');
     }
@@ -255,11 +300,11 @@ function roomState(actor, input, quick = false) {
     if (input.rated !== undefined && typeof input.rated !== 'boolean') throw new GameError('Choose rated or casual.');
     if (input.visibility !== undefined && !['public','private'].includes(input.visibility)) throw new GameError('Choose public or private.');
     const mode = input.mode ?? 'teams';
-    if (!['teams', 'ffa', 'bughouse'].includes(mode)) throw new GameError('Choose Teams, Free-for-All, or Bughouse.');
+    if (!['teams', 'ffa', 'bughouse', 'chaturaji'].includes(mode)) throw new GameError('Choose a supported four-player mode.');
     const [minutes, increment] = controls[input.control];
     return { control: input.control, status: 'waiting', createdAt: Date.now(), seats: [actor.uid, null, null, null],
         owner: quick ? null : actor.uid, visibility: quick ? 'public' : input.visibility, rated: input.rated === true, quick, mode,
-        ...(mode === 'ffa' && { points: [0, 0, 0, 0], forfeits: [] }),
+        ...(['ffa', 'chaturaji'].includes(mode) && { points: [0, 0, 0, 0], forfeits: [] }),
         increment, clocks: Array(4).fill(minutes * 60_000), history: [], chat: [], repetitions: {} };
 }
 
@@ -355,7 +400,10 @@ async function fourPlayerRoom(code, viewer, input) {
                     if (state.status !== 'active') throw new GameError('This game is not active.', 409);
                     if (input.operation === 'resign') {
                         if (state.mode === 'bughouse') resignBughouse(state, seat, now);
-                        else if (state.mode === 'ffa') {
+                        else if (state.mode === 'chaturaji') {
+                            if (state.position.eliminated.includes(seat)) throw new GameError('You are already out of the game.', 409);
+                            forfeitChaturaji(state, seat, now);
+                        } else if (state.mode === 'ffa') {
                             if (state.position.eliminated.includes(seat) || state.position.resigned.includes(seat)) {
                                 throw new GameError('You are already out of the game.', 409);
                             }
@@ -477,7 +525,7 @@ async function reviewFourPlayerRoom(code, viewer, query) {
         boards: bughouseView({ ...replay, status: 'finished' }, -1, 0).boards,
     } : {
         board: replay.position.board, turn: replay.position.turn,
-        points: replay.points, eliminated: replay.position.eliminated, resigned: replay.position.resigned,
+        points: replay.points, eliminated: replay.position.eliminated, resigned: replay.position.resigned || [],
     }) };
     if (query.evaluate !== 'true') return result;
     if (mode === 'bughouse') {
@@ -502,3 +550,4 @@ async function reviewFourPlayerRoom(code, viewer, query) {
 
 module.exports = { createFourPlayer, fourPlayerRoom, listFourPlayer, recentFourPlayer, matchFourPlayer, playBughouseEngineTurn,
     playFourPlayerEngineTurn, reviewFourPlayerRoom };
+

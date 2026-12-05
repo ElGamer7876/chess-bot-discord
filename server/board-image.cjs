@@ -44,11 +44,11 @@ async function renderBoardImage(input = {}) {
     if (!input || typeof input !== 'object') throw new GameError('Invalid board position.');
     const four = Array.isArray(input.board);
     const board = four ? input.board : fromFen(input.fen);
-    if (four && (board.length !== 196 || board.some(piece => piece !== null &&
+    if (four && (![64, 196].includes(board.length) || board.some(piece => piece !== null &&
         (!piece || !Number.isInteger(piece.color) || !colors[piece.color] || typeof piece.role !== 'string' || !roleCode.test(piece.role))))) {
         throw new GameError('Invalid four-player board position.');
     }
-    const side = four ? 14 : 8;
+    const side = four && board.length === 196 ? 14 : 8;
     const squareSize = four ? 40 : 64;
     const width = side * squareSize + margin * 2;
     const flipped = !four && input.orientation === 'black';
@@ -59,9 +59,9 @@ async function renderBoardImage(input = {}) {
         const rank = flipped ? row : side - 1 - row;
         for (let column = 0; column < side; column++) {
             const file = flipped ? side - 1 - column : column;
-            const index = four ? fourSquare(file, rank) : rank * side + file;
+            const index = side === 14 ? fourSquare(file, rank) : rank * side + file;
             if (index < 0) continue;
-            const name = four ? fourSquareName(index) : files[file] + (rank + 1);
+            const name = side === 14 ? fourSquareName(index) : files[file] + (rank + 1);
             const x = margin + column * squareSize;
             const y = margin + row * squareSize;
             const shade = (file + rank) % 2 === 0 ? dark : light;
@@ -89,3 +89,4 @@ async function renderBoardImage(input = {}) {
 }
 
 module.exports = { renderBoardImage };
+

@@ -2,17 +2,18 @@ import { createBughouseView } from '/bughouse.js?v=2';
 
 const colors = ['Red', 'Blue', 'Yellow', 'Green'];
 const sides = ['Red and Yellow', 'Blue and Green'];
-const modeName = mode => ({ ffa: 'Free-for-All', bughouse: 'Bughouse' }[mode] || 'Teams');
+const modeName = mode => ({ ffa: 'Free-for-All', bughouse: 'Bughouse', chaturaji: 'Chaturaji' }[mode] || 'Teams');
 const points = value => value.toLocaleString('en', { maximumFractionDigits: 1 });
 const roles = { k: ['♚', 'king'], q: ['♛', 'queen'], r: ['♜', 'rook'], b: ['♝', 'bishop'], n: ['♞', 'knight'], p: ['♟', 'pawn'] };
 const files = 'abcdefghijklmn';
 const byId = name => document.getElementById('four-player-' + name);
 const squareName = (x, y) => files[x] + (y + 1);
 
-function coordinates(x, y, seat) {
-    if (seat === 1) return [y, 13 - x];
-    if (seat === 2) return [13 - x, 13 - y];
-    if (seat === 3) return [13 - y, x];
+function coordinates(x, y, seat, size = 14) {
+    const end = size - 1;
+    if (seat === 1) return [y, end - x];
+    if (seat === 2) return [end - x, end - y];
+    if (seat === 3) return [end - y, x];
     return [x, y];
 }
 
@@ -54,9 +55,17 @@ export function createFourPlayer({ api, navigate, signedIn, embedded, boardLibra
     let livePublic = false;
     const bughouse = createBughouseView({ boardLibrary, renderSquares, promotionMove, onAction: action });
 
-    for (let y = 13; y >= 0; y--) {
-        for (let x = 0; x < 14; x++) {
-            const voidSquare = (x < 3 || x > 10) && (y < 3 || y > 10);
+    let boardSize = 0;
+    function createBoard(size) {
+    if (size === boardSize) return;
+    boardSize = size;
+    board.replaceChildren();
+    cells.length = 0;
+    focused = null;
+    board.dataset.size = size;
+    for (let y = size - 1; y >= 0; y--) {
+        for (let x = 0; x < size; x++) {
+            const voidSquare = size === 14 && (x < 3 || x > 10) && (y < 3 || y > 10);
             const node = document.createElement(voidSquare ? 'span' : 'button');
             if (voidSquare) node.setAttribute('aria-hidden', 'true');
             else {
@@ -83,6 +92,7 @@ export function createFourPlayer({ api, navigate, signedIn, embedded, boardLibra
             }
             board.append(node);
         }
+    }
     }
 
     function choose(square) {
@@ -123,7 +133,7 @@ export function createFourPlayer({ api, navigate, signedIn, embedded, boardLibra
         const active = state?.status === 'active';
         const joined = state?.seat >= 0;
         const occupied = state?.seats.filter(Boolean).length;
-        const ffa = state?.mode === 'ffa';
+        const ffa = ['ffa', 'chaturaji'].includes(state?.mode);
         const display = review ?? state;
         const bughouseBoard = state?.boards?.[state.seat >= 0 ? Math.floor(state.seat / 2) : 0];
         const out = state?.eliminated?.includes(state.seat) || state?.resigned?.includes(state.seat);
@@ -154,7 +164,7 @@ export function createFourPlayer({ api, navigate, signedIn, embedded, boardLibra
         byId('promotion').hidden = !promotion || !active;
         byId('history').hidden = !state?.board && !state?.boards;
         renderReview();
-        byId('chat').hidden = !active || !joined || ffa;
+        byId('chat').hidden = !active || !joined || state.mode === 'ffa';
         board.hidden = !state?.board;
         for (const button of document.querySelectorAll('.four-player-controls button:not(#four-player-copy), #four-player-promotion button, #four-player-chat button')) {
             button.disabled = busy;
@@ -177,14 +187,15 @@ export function createFourPlayer({ api, navigate, signedIn, embedded, boardLibra
         }
         renderClocks();
         if (!state.board && !state.boards) return;
+        if (state.board) createBoard(state.mode === 'chaturaji' ? 8 : 14);
         const suggestion = review?.suggested?.squares || [];
         const boardKey = [display.ply, state.status, state.seat, selected, display.eliminated, display.resigned, suggestion].join('|');
         if (state.board && boardKey !== painted) {
             painted = boardKey;
             for (const { x, y, node } of cells) {
-                const [column, row] = coordinates(x, y, state.seat);
+                const [column, row] = coordinates(x, y, state.seat, boardSize);
                 const square = squareName(column, row);
-                const piece = display.board[row * 14 + column];
+                const piece = display.board[row * boardSize + column];
                 node.dataset.square = square;
                 node.dataset.color = piece?.color ?? '';
                 node.toggleAttribute('data-dead', piece?.dead === true);
@@ -301,11 +312,12 @@ export function createFourPlayer({ api, navigate, signedIn, embedded, boardLibra
         if (state?.code === result.code && state.status === 'active') {
             if (result.status === 'finished') {
                 const outcome = result.winner == null ? 'draw' : result.seat < 0 ? undefined :
-                    (result.mode === 'ffa' ? result.winner === result.seat : result.winner === result.seat % 2) ? 'win' : 'loss';
+                    (['ffa', 'chaturaji'].includes(result.mode) ? result.winner === result.seat : result.winner === result.seat % 2) ? 'win' : 'loss';
                 sounds()?.play('end', outcome);
             } else if (result.ply > state.ply) {
                 const move = result.history.at(-1);
-                const target = move?.to && state.board?.find((_, index) => squareName(index % 14, Math.floor(index / 14)) === move.to);
+                const size = state.mode === 'chaturaji' ? 8 : 14;
+                const target = move?.to && state.board?.find((_, index) => squareName(index % size, Math.floor(index / size)) === move.to);
                 sounds()?.play(move?.san?.includes('x') || target ? 'capture' :
                     move?.san?.includes('+') || result.checked != null ? 'check' : 'move');
             }
@@ -387,7 +399,7 @@ export function createFourPlayer({ api, navigate, signedIn, embedded, boardLibra
     byId('join').addEventListener('click', () => action({ operation: 'join' }));
     byId('leave').addEventListener('click', () => action({ operation: 'leave' }));
     byId('resign').addEventListener('click', () => {
-        if (window.confirm(state?.mode === 'ffa' ? 'Resign from this game?' : 'Resign for your team?')) {
+        if (window.confirm(['ffa', 'chaturaji'].includes(state?.mode) ? 'Resign from this game?' : 'Resign for your team?')) {
             void action({ operation: 'resign' });
         }
     });
@@ -447,4 +459,5 @@ export function createFourPlayer({ api, navigate, signedIn, embedded, boardLibra
         },
     };
 }
+
 

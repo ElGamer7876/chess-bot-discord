@@ -663,7 +663,7 @@ async function checkNotices() {
         if (!notification) {
             const [room] = await api('/api/me/four-player-notifications');
             if (!room) return;
-            const labels = { teams: 'Teams', ffa: 'Free-for-All', bughouse: 'Bughouse' };
+            const labels = { teams: 'Teams', ffa: 'Free-for-All', bughouse: 'Bughouse', chaturaji: 'Chaturaji' };
             byId('game-notice-text').textContent = (labels[room.mode] || 'Four-player') + ' game started.';
             byId('game-notice-link').href = internalPath('/four-player/' + room.code);
             byId('game-notice').hidden = false;
@@ -1271,7 +1271,7 @@ async function updateRecent() {
         displayRecent(byId('challenges'), pending, '');
         displayRecent(byId('recent'), games.filter(item => ['finished', 'cancelled'].includes(item.status)), 'You have no completed games yet.');
         displayRecent(byId('daily-recent'), games.filter(item => item.control?.days), 'You have no Daily games yet.');
-        const names = { teams: 'Teams', ffa: 'Free-for-All', bughouse: 'Bughouse' };
+        const names = { teams: 'Teams', ffa: 'Free-for-All', bughouse: 'Bughouse', chaturaji: 'Chaturaji' };
         const fourItems = fourGames.map(game => {
             const row = document.createElement('li');
             const link = document.createElement('a');
@@ -1487,13 +1487,13 @@ async function initialize() {
     }
     const fourRatings = document.createElement('optgroup');
     fourRatings.label = 'Four-player';
-    for (const [mode, label] of [['teams', 'Teams'], ['ffa', 'Free-for-All'], ['bughouse', 'Bughouse']]) {
+    for (const [mode, label] of [['teams', 'Teams'], ['ffa', 'Free-for-All'], ['bughouse', 'Bughouse'], ['chaturaji', 'Chaturaji']]) {
         fourRatings.append(new Option(label, 'four:' + mode));
     }
     byId('profile-rating-variant').append(fourRatings);
     const fourLeaders = document.createElement('optgroup');
     fourLeaders.label = 'Four-player';
-    for (const [mode, label] of [['teams', 'Teams'], ['ffa', 'Free-for-All'], ['bughouse', 'Bughouse']]) {
+    for (const [mode, label] of [['teams', 'Teams'], ['ffa', 'Free-for-All'], ['bughouse', 'Bughouse'], ['chaturaji', 'Chaturaji']]) {
         fourLeaders.append(new Option(label, mode));
     }
     byId('leaderboard-variant').replaceChildren(
@@ -1528,7 +1528,7 @@ async function initialize() {
     byId('cancel-staged-move').addEventListener('click', clearStagedMove);
     byId('leaderboard-mode').addEventListener('change', showLeaderboard);
     byId('leaderboard-variant').addEventListener('change', event => {
-        const four = ['teams', 'ffa', 'bughouse'].includes(event.target.value);
+        const four = ['teams', 'ffa', 'bughouse', 'chaturaji'].includes(event.target.value);
         byId('leaderboard-mode').replaceChildren(...(!four ?
             [['bullet', 'Bullet'], ['blitz', 'Blitz'], ['rapid', 'Rapid'], ['classical', 'Classical'], ['daily', 'Daily']] :
             [['3+2', '3+2'], ['5+2', '5+2'], ['10+5', '10+5']]).map(([value, label]) => new Option(label, value)));
@@ -1607,7 +1607,7 @@ async function initialize() {
         if (game) showGame(game);
     });
     void loadChessground();
-    import('/four-player.js?v=10').then(({ createFourPlayer }) => {
+    import('/four-player.js?v=11').then(({ createFourPlayer }) => {
         fourPlayer = createFourPlayer({ api, navigate, signedIn: () => !!profile, embedded, boardLibrary: () => boardLibrary,
             renderSquares: board, promotionMove, sounds: () => sounds });
         const current = fourPlayerPath.exec(location.pathname);
@@ -1673,3 +1673,4 @@ async function initialize() {
 }
 
 initialize();
+

@@ -298,7 +298,7 @@ async function ratings(uid, variant = 'standard') {
 }
 
 async function leaderboard(category = 'rapid', mode = 'standard') {
-    const four = ['teams', 'ffa', 'bughouse'].includes(mode);
+    const four = ['teams', 'ffa', 'bughouse', 'chaturaji'].includes(mode);
     if ((!four && !Object.hasOwn(variants, mode)) || !(four ? ['3+2', '5+2', '10+5'] : categories).includes(category)) {
         throw new GameError('Choose a valid leaderboard and time control.');
     }
@@ -531,3 +531,4 @@ async function removeProfile(identity) {
 module.exports = { db, initialize, player, readGame, changeGame, recentGames, ratings, leaderboard, expireGames,
     transaction, validId, createGame, getLocked, saveGame, accountSettings, updateSettings, publicProfile, setUsername,
     friends, pendingFriends, findPlayers, changeFriend, removeProfile };
+

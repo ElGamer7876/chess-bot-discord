@@ -397,6 +397,8 @@ footer{border-top:1px solid var(--border);padding-block:1rem;font-size:.9rem}
     --four-dark:#b58863;
 }
 html[data-board-theme=green] .four-player-board { --four-light:var(--light-square); --four-dark:var(--dark-square); }
+.four-player-board[data-size="8"] { grid-template-columns:repeat(8,minmax(0,1fr)); grid-template-rows:repeat(8,minmax(0,1fr)); }
+.four-player-board[data-size="8"] .four-player-square { font-size:9cqi; }
 .four-player-square {
     position:relative;
     display:grid;
@@ -448,3 +450,4 @@ html[data-board-theme=green] .four-player-board { --four-light:var(--light-squar
     .four-player-layout { grid-template-columns:minmax(0,1fr); }
     .four-player-history { grid-column:auto; }
 }
+
