@@ -7,9 +7,9 @@
     <title>Chess on Discord</title>
     <link rel="icon" type="image/png" href="/assets/chess-icon.png">
     <script src="/theme.js?v=3"></script>
-    <link rel="stylesheet" href="/styles.css?v=18">
+    <link rel="stylesheet" href="/styles.css?v=19">
     <link rel="stylesheet" href="/generated/board.css">
-    <script type="module" src="/app.js?v=36"></script>
+    <script type="module" src="/app.js?v=37"></script>
 </head>
 <body>
     <header class="top" id="top">
@@ -512,6 +512,22 @@
             </div>
             <section class="panel four-player-history" id="four-player-history" hidden>
                 <h2>Moves</h2>
+                <div id="four-player-review" hidden>
+                    <div class="move-controls" aria-label="Review game">
+                        <button type="button" id="four-player-review-first" aria-label="First available position">⏮</button>
+                        <button type="button" id="four-player-review-previous" aria-label="Previous position">◀</button>
+                        <button type="button" id="four-player-review-next" aria-label="Next position">▶</button>
+                        <button type="button" id="four-player-review-last" aria-label="Last position">⏭</button>
+                    </div>
+                    <label for="four-player-review-ply">Position <output id="four-player-review-position"></output></label>
+                    <input type="range" id="four-player-review-ply" min="0" step="1">
+                    <div id="four-player-review-boards" hidden>
+                        <label for="four-player-review-board">Bughouse board</label>
+                        <select id="four-player-review-board"><option value="0">Board A</option><option value="1">Board B</option></select>
+                    </div>
+                    <button type="button" id="four-player-review-analyze">Analyze position</button>
+                    <p id="four-player-review-result" role="status"></p>
+                </div>
                 <ol id="four-player-moves"></ol>
                 <form id="four-player-chat" hidden>
                     <h2>Team chat</h2>

@@ -45,7 +45,7 @@ function applyFfaMove(state, move, automatic = false) {
         promotion: move.promotion, ...(automatic && { automatic: true }) });
 }
 
-function resolveFfaTurn(state, now) {
+function resolveFfaTurn(state, now, chooseZombieMove = choices => choices[randomInt(choices.length)]) {
     state.startedTurnAt = now;
     while (!settleSurvivors(state)) {
         const position = state.position;
@@ -79,20 +79,24 @@ function resolveFfaTurn(state, now) {
             return;
         }
         if (!position.resigned.includes(turn)) return;
-        applyFfaMove(state, choices[randomInt(choices.length)], true);
+        const automatic = chooseZombieMove(choices);
+        if (!automatic) return;
+        applyFfaMove(state, automatic, true);
     }
 }
 
-function forfeitFfaSeat(state, seat, now, reason) {
+function forfeitFfaSeat(state, seat, now, reason, chooseZombieMove) {
     if (state.history.length < 12) {
         state.status = 'cancelled';
         state.reason = 'opening ' + reason;
         state.penalizedSeat = seat;
         return;
     }
+    if (!state.position.resigned.length) state.forfeits ??= [];
+    state.forfeits?.push({ ply: state.history.length, seat });
     state.position = retireArmy(state.position, seat, true);
     state.repetitions = {};
-    if (state.position.turn === seat) resolveFfaTurn(state, now);
+    if (state.position.turn === seat) resolveFfaTurn(state, now, chooseZombieMove);
     else settleSurvivors(state);
 }
 

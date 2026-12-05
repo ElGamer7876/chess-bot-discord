@@ -5,10 +5,11 @@ const { ratingChange } = require('./elo.cjs');
 const { colors, squareName, parseSquare, newPosition, inCheck, legalMoves, applyMove, repetitionKey } = require('./four-player-rules.cjs');
 const { applyFfaMove, resolveFfaTurn, forfeitFfaSeat } = require('./four-player-ffa.cjs');
 const { startBughouse, expireBughouse, resignBughouse, makeBughouseMove, bughouseView, bughouseEngineTurns } = require('./bughouse.mjs');
-const { engineAvailable, bughouseMove } = require('./engine.mjs');
+const { engineAvailable, bughouseMove, analyzeBughouseBoard } = require('./engine.mjs');
 const { legalEngineMove } = require('./engine-variants.mjs');
 const { variantPosition } = require('./variant-rules.mjs');
 const { fourPlayerEngines, fourPlayerEngineAvailable, searchFourPlayer } = require('./four-player-engine.cjs');
+const { firstReviewPly, replayFourPlayer } = require('./four-player-review.cjs');
 
 const openingMs = 30_000;
 const roomLifetime = 24 * 60 * 60 * 1000;
@@ -152,6 +153,7 @@ function view(code, state, viewer, now, players) {
         ...(state.mode === 'bughouse' && bughouseView(state, seat, now)),
         ...(state.mode === 'ffa' && { points: state.points, eliminated: position?.eliminated || [], resigned: position?.resigned || [] }),
         ratings: state.ratings || null, reason: state.reason, serverTime: now,
+        ...(status === 'finished' && { firstReviewPly: firstReviewPly(state) }),
         openingDeadline: opening ? state.startedTurnAt + openingMs : null,
         chat: seat >= 0 ? state.chat.filter(message => message.color % 2 === seat % 2) : [],
     };
@@ -218,7 +220,7 @@ function roomState(actor, input, quick = false) {
     const [minutes, increment] = controls[input.control];
     return { control: input.control, status: 'waiting', createdAt: Date.now(), seats: [actor.uid, null, null, null],
         owner: quick ? null : actor.uid, visibility: quick ? 'public' : input.visibility, rated: input.rated === true, quick, mode,
-        ...(mode === 'ffa' && { points: [0, 0, 0, 0] }),
+        ...(mode === 'ffa' && { points: [0, 0, 0, 0], forfeits: [] }),
         increment, clocks: Array(4).fill(minutes * 60_000), history: [], chat: [], repetitions: {} };
 }
 
@@ -401,4 +403,48 @@ async function playFourPlayerEngineTurn() {
     if (searchError) throw searchError;
 }
 
-module.exports = { createFourPlayer, fourPlayerRoom, listFourPlayer, matchFourPlayer, playBughouseEngineTurn, playFourPlayerEngineTurn };
+async function reviewFourPlayerRoom(code, viewer, query) {
+    if (!/^[a-f0-9]{32}$/.test(code)) throw new GameError('Room not found.', 404);
+    const { rows } = await db.query('SELECT state FROM four_player_rooms WHERE code = $1', [code]);
+    if (!rows.length) throw new GameError('Room not found.', 404);
+    const { state } = rows[0];
+    if (state.visibility === 'private' && !state.seats.includes(viewer.uid)) {
+        throw new GameError('Only the players can review this private game.', 403);
+    }
+    if (state.status !== 'finished') throw new GameError('Analysis opens when the game is finished.', 409);
+    const ply = query.ply === undefined ? state.history.length : Number(query.ply);
+    if (!Number.isInteger(ply) || ply < firstReviewPly(state) || ply > state.history.length) {
+        throw new GameError('Choose a position from the available move history.');
+    }
+    const replay = replayFourPlayer(state, ply);
+    const mode = state.mode || 'teams';
+    const lastMove = replay.history.at(-1) ?? null;
+    const result = { ply, lastMove, ...(mode === 'bughouse' ? {
+        boards: bughouseView({ ...replay, status: 'finished' }, -1, 0).boards,
+    } : {
+        board: replay.position.board, turn: replay.position.turn,
+        points: replay.points, eliminated: replay.position.eliminated, resigned: replay.position.resigned,
+    }) };
+    if (query.evaluate !== 'true') return result;
+    if (mode === 'bughouse') {
+        const board = query.board === undefined ? 0 : Number(query.board);
+        if (board !== 0 && board !== 1) throw new GameError('Choose board A or board B.');
+        return { ...result, engine: 'Fairy-Stockfish', analyzedBoard: board,
+            suggested: await analyzeBughouseBoard(replay.boards[board].fen) };
+    }
+    if (!fourPlayerEngineAvailable(mode)) throw new GameError('The engine for this mode is temporarily unavailable.', 503);
+    if (legalMoves(replay.position).next().done ||
+        (mode === 'ffa' && new Set([...replay.position.eliminated, ...replay.position.resigned]).size >= 3)) {
+        return { ...result, engine: fourPlayerEngines[mode].name, suggested: { move: null, evaluation: null } };
+    }
+    const search = searchFourPlayer({ ...replay, mode }, true);
+    if (!search) throw new GameError('The chess engine is busy. Please try again shortly.', 503);
+    const { move, evaluation } = await search;
+    return { ...result, engine: fourPlayerEngines[mode].name, suggested: { evaluation,
+        squares: move ? [squareName(move.from), squareName(move.to)] : [],
+        move: move ? squareName(move.from) + '–' + squareName(move.to) + (move.promotion ? '=' + move.promotion.toUpperCase() : '') : null },
+    };
+}
+
+module.exports = { createFourPlayer, fourPlayerRoom, listFourPlayer, matchFourPlayer, playBughouseEngineTurn,
+    playFourPlayerEngineTurn, reviewFourPlayerRoom };

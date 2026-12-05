@@ -14,6 +14,7 @@ const fourPlayerEngines = {
     },
 };
 const probes = new Map();
+let searching = false;
 const seats = [0, 1, 2, 3];
 const colors = 'rbyg';
 
@@ -89,17 +90,20 @@ function fourPlayerEngineAvailable(mode) {
     }
 }
 
-function searchFourPlayer(state) {
+function searchFourPlayer(state, analysis = false) {
+    if (searching) return null;
     const { position, mode, points, engine } = state;
     const config = fourPlayerEngines[mode];
     const fen = fen4(position, points);
-    const milliseconds = Math.max(40, Math.min(480, Math.round((engine.elo - 600) / 5)));
+    const milliseconds = analysis ? 650 : Math.max(40, Math.min(480, Math.round((engine.elo - 600) / 5)));
+    searching = true;
     return new Promise((resolve, reject) => {
         const child = spawn(config.path, [], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
         const lines = createInterface({ input: child.stdout });
         let finished = false;
         let positioned = false;
         let principal;
+        let evaluation = null;
         const send = command => child.stdin.write(command + '\n');
         const finish = (error, move) => {
             if (finished) return;
@@ -107,6 +111,7 @@ function searchFourPlayer(state) {
             clearTimeout(timer);
             lines.close();
             child.kill();
+            searching = false;
             if (error) reject(error);
             else resolve(move);
         };
@@ -121,16 +126,22 @@ function searchFourPlayer(state) {
                 positioned = true;
                 send('isready');
             } else if (line === 'readyok' && positioned) {
-                send(engine.elo < 1000 ? 'go depth 1' : 'go movetime ' + milliseconds);
+                send(!analysis && engine.elo < 1000 ? 'go depth 1' : 'go movetime ' + milliseconds);
             } else if (/^info string (?:invalid|bad fen)/i.test(line)) {
                 finish(new Error(config.name + ' rejected the board position.'));
             } else if (line.startsWith('info ')) {
                 const candidate = /\bpv\s+(\S+)/.exec(line);
                 if (candidate) principal = matchEngineMove(position, candidate[1]) || principal;
+                const score = /\bscore\s+(?:(cp|mate)\s+)?(-?\d+)\b/.exec(line);
+                if (score && !/\b(?:upperbound|lowerbound)\b/.test(line)) {
+                    evaluation = { type: score[1] || 'cp', value: Number(score[2]) };
+                }
             } else if (line.startsWith('bestmove ')) {
                 const candidate = line.split(/\s+/)[1];
                 const move = matchEngineMove(position, candidate) || principal;
-                if (move || (mode === 'ffa' && candidate === 'resign')) finish(null, move || 'resign');
+                if (analysis && (move || /^(?:resign|none|\(none\)|0000)$/.test(candidate))) {
+                    finish(null, { move, evaluation });
+                } else if (move || (mode === 'ffa' && candidate === 'resign')) finish(null, move || 'resign');
                 else finish(new Error(config.name + ' returned no legal move.'));
             }
         });

@@ -1,4 +1,4 @@
-import { createBughouseView } from '/bughouse.js?v=1';
+import { createBughouseView } from '/bughouse.js?v=2';
 
 const colors = ['Red', 'Blue', 'Yellow', 'Green'];
 const sides = ['Red and Yellow', 'Blue and Green'];
@@ -48,6 +48,9 @@ export function createFourPlayer({ api, navigate, signedIn, embedded, boardLibra
     let focused;
     let messages;
     let moves;
+    let review;
+    let reviewBusy = false;
+    let reviewRequest = 0;
     let livePublic = false;
     const bughouse = createBughouseView({ boardLibrary, renderSquares, promotionMove, onAction: action });
 
@@ -109,6 +112,7 @@ export function createFourPlayer({ api, navigate, signedIn, embedded, boardLibra
             const deadline = playing?.openingDeadline || (opening ? state.openingDeadline : null);
             const remaining = running && deadline ? deadline - state.serverTime - elapsed :
                 state.clocks[index] - (running ? elapsed : 0);
+            seat.time.hidden = !!review && review.ply !== state.ply;
             seat.time.textContent = state.seats[index] ? clock(remaining) : '';
         }
     }
@@ -120,6 +124,7 @@ export function createFourPlayer({ api, navigate, signedIn, embedded, boardLibra
         const joined = state?.seat >= 0;
         const occupied = state?.seats.filter(Boolean).length;
         const ffa = state?.mode === 'ffa';
+        const display = review ?? state;
         const bughouseBoard = state?.boards?.[state.seat >= 0 ? Math.floor(state.seat / 2) : 0];
         const out = state?.eliminated?.includes(state.seat) || state?.resigned?.includes(state.seat);
         let status = 'Find players or invite three friends.';
@@ -148,21 +153,22 @@ export function createFourPlayer({ api, navigate, signedIn, embedded, boardLibra
         byId('seats').hidden = !state;
         byId('promotion').hidden = !promotion || !active;
         byId('history').hidden = !state?.board && !state?.boards;
+        renderReview();
         byId('chat').hidden = !active || !joined || ffa;
         board.hidden = !state?.board;
         for (const button of document.querySelectorAll('.four-player-controls button:not(#four-player-copy), #four-player-promotion button, #four-player-chat button')) {
             button.disabled = busy;
         }
-        bughouse.update(state?.mode === 'bughouse' ? state : undefined, busy);
+        bughouse.update(state?.mode === 'bughouse' && review ? { ...state, ...review } : state?.mode === 'bughouse' ? state : undefined, busy);
         if (!state) return;
         for (const [index, seat] of seats.entries()) {
             seat.name.textContent = state.seats[index]?.name || 'Open seat';
             if (state.engine && state.seats[index]) seat.name.textContent += ' · ' + state.seats[index].elo;
             if (index === state.seat) seat.name.textContent += ' (you)';
             if (ffa && state.seats[index]) {
-                seat.name.textContent += ' · ' + points(state.points[index]) + ' pts';
-                if (state.eliminated.includes(index)) seat.name.textContent += ' · Eliminated';
-                else if (state.resigned.includes(index)) seat.name.textContent += ' · Forfeited';
+                seat.name.textContent += ' · ' + points(display.points[index]) + ' pts';
+                if (display.eliminated.includes(index)) seat.name.textContent += ' · Eliminated';
+                else if (display.resigned.includes(index)) seat.name.textContent += ' · Forfeited';
             }
             const rating = state.ratings?.[index];
             if (rating) seat.name.textContent += ' · ' + rating.before + ' → ' + rating.after;
@@ -171,18 +177,20 @@ export function createFourPlayer({ api, navigate, signedIn, embedded, boardLibra
         }
         renderClocks();
         if (!state.board && !state.boards) return;
-        const boardKey = [state.ply, state.status, state.seat, selected, state.eliminated, state.resigned].join('|');
+        const suggestion = review?.suggested?.squares || [];
+        const boardKey = [display.ply, state.status, state.seat, selected, display.eliminated, display.resigned, suggestion].join('|');
         if (state.board && boardKey !== painted) {
             painted = boardKey;
             for (const { x, y, node } of cells) {
                 const [column, row] = coordinates(x, y, state.seat);
                 const square = squareName(column, row);
-                const piece = state.board[row * 14 + column];
+                const piece = display.board[row * 14 + column];
                 node.dataset.square = square;
                 node.dataset.color = piece?.color ?? '';
                 node.toggleAttribute('data-dead', piece?.dead === true);
                 node.dataset.target = String(!!(selected && state.moves[selected]?.[square]));
-                node.dataset.last = String([state.lastMove?.from, state.lastMove?.to].includes(square));
+                node.dataset.last = String([display.lastMove?.from, display.lastMove?.to].includes(square));
+                node.toggleAttribute('data-suggestion', suggestion.includes(square));
                 node.setAttribute('aria-pressed', String(selected === square));
                 node.setAttribute('aria-label', square + (piece ?
                     ', ' + colors[piece.color] + ' ' + roles[piece.role][1] + (piece.dead ? ', eliminated' : '') : ''));
@@ -211,6 +219,61 @@ export function createFourPlayer({ api, navigate, signedIn, embedded, boardLibra
                 return item;
             }));
             list.scrollTop = list.scrollHeight;
+        }
+    }
+
+    function reviewPly() {
+        return review?.ply ?? state.ply;
+    }
+
+    function renderReview() {
+        const visible = signedIn() && state?.status === 'finished';
+        byId('review').hidden = !visible;
+        if (!visible) return;
+        const ply = reviewPly();
+        const first = state.firstReviewPly ?? 0;
+        const slider = byId('review-ply');
+        slider.min = first;
+        slider.max = state.ply;
+        slider.value = ply;
+        slider.disabled = reviewBusy || first === state.ply;
+        byId('review-position').textContent = first && first === state.ply ? 'Final position' : ply + ' / ' + state.ply;
+        byId('review-first').disabled = byId('review-previous').disabled = reviewBusy || ply <= first;
+        byId('review-last').disabled = byId('review-next').disabled = reviewBusy || ply >= state.ply;
+        byId('review-boards').hidden = state.mode !== 'bughouse';
+        byId('review-board').disabled = reviewBusy;
+        byId('review-analyze').disabled = reviewBusy;
+    }
+
+    async function reviewPosition(ply, evaluate = false) {
+        if (!room || state?.status !== 'finished' || reviewBusy) return;
+        const request = ++reviewRequest;
+        const output = byId('review-result');
+        const query = new URLSearchParams({ ply });
+        if (evaluate) {
+            query.set('evaluate', 'true');
+            if (state.mode === 'bughouse') query.set('board', byId('review-board').value);
+        }
+        reviewBusy = true;
+        output.textContent = evaluate ? 'Analyzing…' : '';
+        renderReview();
+        try {
+            const result = await api('/api/four-player/' + room + '/review?' + query);
+            if (request !== reviewRequest) return;
+            review = result;
+            if (evaluate) {
+                const { move, evaluation } = result.suggested;
+                const score = evaluation?.type === 'mate' ? 'Mate ' + evaluation.value :
+                    evaluation ? 'Engine score ' + (evaluation.value / 100).toFixed(2) : '';
+                output.textContent = [result.engine, move ? 'Best move ' + move : 'No move suggested', score].filter(Boolean).join(' · ');
+            }
+        } catch (error) {
+            if (request === reviewRequest) output.textContent = error.message;
+        } finally {
+            if (request === reviewRequest) {
+                reviewBusy = false;
+                render();
+            }
         }
     }
 
@@ -286,6 +349,19 @@ export function createFourPlayer({ api, navigate, signedIn, embedded, boardLibra
         void action({ control: byId('control').value, rated: byId('mode').value === 'rated',
             visibility: byId('visibility').value, mode: byId('rules').value, bots: type === 'bots' }, type === 'quick');
     });
+    byId('review-first').addEventListener('click', () => reviewPosition(state.firstReviewPly ?? 0));
+    byId('review-previous').addEventListener('click', () => reviewPosition(reviewPly() - 1));
+    byId('review-next').addEventListener('click', () => reviewPosition(reviewPly() + 1));
+    byId('review-last').addEventListener('click', () => reviewPosition(state.ply));
+    byId('review-ply').addEventListener('change', event => reviewPosition(event.target.valueAsNumber));
+    byId('review-board').addEventListener('change', () => {
+        byId('review-result').textContent = '';
+        if (review?.suggested) {
+            delete review.suggested;
+            render();
+        }
+    });
+    byId('review-analyze').addEventListener('click', () => reviewPosition(reviewPly(), true));
     byId('join').addEventListener('click', () => action({ operation: 'join' }));
     byId('leave').addEventListener('click', () => action({ operation: 'leave' }));
     byId('resign').addEventListener('click', () => {
@@ -326,6 +402,10 @@ export function createFourPlayer({ api, navigate, signedIn, embedded, boardLibra
             byId('public').hidden = true;
             route++;
             state = selected = promotion = painted = messages = moves = null;
+            review = null;
+            reviewBusy = false;
+            reviewRequest++;
+            byId('review-result').textContent = '';
             busy = loading = false;
             if (!active) return;
             byId('error').textContent = '';

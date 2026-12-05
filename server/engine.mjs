@@ -5,7 +5,7 @@ import { randomInt } from 'node:crypto';
 import store from './store.cjs';
 import { GameError, play, position, snapshot, timeControl } from './game.mjs';
 import { engineFen, fairyVariants, legalEngineMove, normalizeEngineMove } from './engine-variants.mjs';
-import { variantPosition } from './variant-rules.mjs';
+import { moveSquares, parseVariantMove, variantPosition } from './variant-rules.mjs';
 import { variants } from '../public/variants.mjs';
 
 const { db, transaction, createGame, getLocked, saveGame, readGame } = store;
@@ -257,4 +257,13 @@ function bughouseMove(fen, elo) {
     return busy ? null : search(fen, elo, 180, 'bughouse').then(result => result.move);
 }
 
-export { engineAvailable, engineStatus, botGame, playEngineTurn, analyzeGame, analyzePosition, fairPlayProbe, bughouseMove };
+function analyzeBughouseBoard(fen) {
+    const chess = variantPosition('crazyhouse', fen);
+    if (!chess.hasDests()) return { move: null, evaluation: null };
+    return search(fen, undefined, 650, 'bughouse').then(result => {
+        const move = legalEngineMove(chess, 'bughouse', result.move);
+        return { ...result, move, squares: move ? moveSquares(chess, parseVariantMove(chess, move)) : [] };
+    });
+}
+
+export { engineAvailable, engineStatus, botGame, playEngineTurn, analyzeGame, analyzePosition, fairPlayProbe, bughouseMove, analyzeBughouseBoard };

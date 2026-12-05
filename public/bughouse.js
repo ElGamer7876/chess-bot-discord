@@ -65,7 +65,8 @@ export function createBughouseView({ boardLibrary, renderSquares, promotionMove,
             if (possible.includes(previous)) dropRole.value = previous;
             updateDropSquares();
         }
-        const key = JSON.stringify([state.status, state.seat, state.boards, !!library, active, selected, promotion]);
+        const key = JSON.stringify([state.status, state.seat, state.boards, !!library, active, selected, promotion,
+            state.analyzedBoard, state.suggested?.squares]);
         if (lastKey === key) return;
         lastKey = key;
         byId('move').hidden = !canMove() || !!promotion;
@@ -76,6 +77,7 @@ export function createBughouseView({ boardLibrary, renderSquares, promotionMove,
             const yours = state.seat >= 0 && seatBoard(state.seat) === index;
             const interactive = active && yours;
             const flipped = state.seat >= 0 && board.seats[1] % 2 === state.seat % 2;
+            const suggestion = index === state.analyzedBoard ? state.suggested?.squares || [] : [];
             nodes.label.textContent = 'Board ' + (index === 0 ? 'A' : 'B') + (yours ? ' · Your board' : '');
             nodes.groundNode.parentElement.dataset.library = String(!!library);
             showPockets(nodes.upper, board.seats[flipped ? 0 : 1], board.pockets[flipped ? 'white' : 'black']);
@@ -85,6 +87,7 @@ export function createBughouseView({ boardLibrary, renderSquares, promotionMove,
             for (const cell of nodes.fallback.children) {
                 cell.disabled = !interactive;
                 cell.toggleAttribute('data-legal', interactive && !!board.moves[selected]?.includes(cell.dataset.square));
+                cell.toggleAttribute('data-suggestion', suggestion.includes(cell.dataset.square));
             }
             if (!library) continue;
             const config = {
@@ -94,7 +97,8 @@ export function createBughouseView({ boardLibrary, renderSquares, promotionMove,
                 movable: { color: interactive ? (flipped ? 'black' : 'white') : undefined, free: false,
                     dests: new Map(Object.entries(board.moves)), events: { after: move } },
                 draggable: { enabled: interactive }, selectable: { enabled: interactive },
-                drawable: { enabled: false },
+                drawable: { enabled: false, autoShapes: suggestion.length
+                    ? [{ orig: suggestion[0], dest: suggestion[1], brush: 'blue' }] : [] },
             };
             if (nodes.ground) nodes.ground.set(config);
             else nodes.ground = library.Chessground(nodes.groundNode, config);
