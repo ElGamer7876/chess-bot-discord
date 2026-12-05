@@ -378,7 +378,8 @@ async function publicProfile(id, viewer) {
             count(*) FILTER (WHERE state->>'result' = '1/2-1/2')::integer AS draws,
             count(*) FILTER (WHERE (white_uid = $1 AND state->>'result' = '1-0')
                 OR (black_uid = $1 AND state->>'result' = '0-1'))::integer AS wins
-            FROM games WHERE (white_uid = $1 OR black_uid = $1) AND state->>'status' = 'finished'`, [uid]),
+            FROM games WHERE (white_uid = $1 OR black_uid = $1) AND state->>'status' = 'finished'
+                AND ($2::boolean OR state->>'privateGame' IS DISTINCT FROM 'true')`, [uid, viewer === uid]),
         viewer && viewer !== uid ? sharedGameRecord(uid, viewer) : null,
         db.query('SELECT variant, category, elo, played FROM variant_ratings WHERE uid = $1', [uid]),
         db.query('SELECT control, elo, played FROM four_player_ratings WHERE uid = $1', [uid]),
