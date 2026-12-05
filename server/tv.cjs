@@ -23,4 +23,23 @@ async function liveGames(category = 'all') {
     return rows;
 }
 
-module.exports = { liveGames };
+async function liveFourPlayerGames() {
+    const { rows } = await db.query(`SELECT room.code, room.state->>'mode' AS mode,
+        room.state->>'control' AS control, room.state->>'rated' = 'true' AS rated,
+        array_agg(player.name ORDER BY seat.ordinality) AS players
+        FROM four_player_rooms room
+        CROSS JOIN LATERAL jsonb_array_elements_text(room.state->'seats') WITH ORDINALITY AS seat(uid, ordinality)
+        JOIN players player ON player.uid::text = seat.uid
+        WHERE room.state->>'status' = 'active' AND room.state->>'visibility' = 'public'
+            AND NOT (room.state ? 'engine') AND jsonb_array_length(room.state->'history') > 0
+            AND NOT EXISTS (
+                SELECT 1 FROM jsonb_array_elements_text(room.state->'seats') AS member(uid)
+                LEFT JOIN players account ON account.uid::text = member.uid
+                WHERE account.uid IS NULL OR account.discord_id !~ '^[0-9]{16,22}$'
+                    OR account.preferences->>'visibility' = 'private'
+            )
+        GROUP BY room.code, room.state ORDER BY (room.state->>'createdAt')::bigint DESC LIMIT 16`);
+    return rows;
+}
+
+module.exports = { liveGames, liveFourPlayerGames };

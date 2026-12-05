@@ -13,7 +13,7 @@ const { nextPuzzle, tryPuzzle } = require('./puzzles.mjs');
 const { webNotices, readNotice, leaseDiscordNotices, finishDiscordNotice } = require('./notifications.cjs');
 const { leaseDailyNotices, finishDailyNotice } = require('./daily-notices.cjs');
 const { reportFairPlay, scanFairPlayGame, fairPlayReview } = require('./fair-play.mjs');
-const { liveGames } = require('./tv.cjs');
+const { liveGames, liveFourPlayerGames } = require('./tv.cjs');
 const { createOpenChallenge, openChallenge, changeOpenChallenge, listedChallenges } = require('./open-challenges.cjs');
 const { createFourPlayer, fourPlayerRoom, listFourPlayer, recentFourPlayer, matchFourPlayer, playBughouseEngineTurn, playFourPlayerEngineTurn, reviewFourPlayerRoom } =
     require('./four-player.cjs');
@@ -174,6 +174,7 @@ function safeReturn(path) {
 
 app.get('/api/config', (_req, res) => res.json({ clientId }));
 app.get('/api/tv', asyncRoute(async (req, res) => res.json(await liveGames(req.query.mode))));
+app.get('/api/tv/four-player', asyncRoute(async (_req, res) => res.json(await liveFourPlayerGames())));
 app.get('/api/leaderboard', asyncRoute(async (req, res) => res.json(await leaderboard(req.query.mode, req.query.variant))));
 app.get('/api/lobby', asyncRoute(async (req, res) => res.json({ modes: await lobbyCounts(req.query.variant), engine: engineAvailable(req.query.variant) })));
 app.get('/api/engine/status', (req, res) => res.json(engineStatus(req.query.variant)));

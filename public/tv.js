@@ -126,6 +126,29 @@ export function createTv({ api, clock, boardLibrary, renderSquares, internalPath
         }
     }
 
+    async function fetchFourPlayer() {
+        try {
+            const games = await api('/api/tv/four-player');
+            if (!active) return;
+            const labels = { teams: 'Teams', ffa: 'Free-for-All', bughouse: 'Bughouse' };
+            byId('tv-four-games').replaceChildren(...games.map(room => {
+                const row = document.createElement('li');
+                const link = document.createElement('a');
+                link.href = internalPath('/four-player/' + room.code);
+                const name = document.createElement('strong');
+                name.textContent = labels[room.mode] || 'Four-player';
+                const info = document.createElement('small');
+                info.textContent = room.control + ' · ' + room.players.join(', ');
+                link.append(name, info);
+                row.append(link);
+                return row;
+            }));
+            byId('tv-four-status').textContent = games.length ? '' : 'No public four-player games are live.';
+        } catch {
+            if (active) byId('tv-four-status').textContent = 'Could not load four-player games.';
+        }
+    }
+
     byId('tv-mode').addEventListener('change', () => { follow(); fetchList(); });
     return {
         setActive(visible) {
@@ -137,8 +160,10 @@ export function createTv({ api, clock, boardLibrary, renderSquares, internalPath
                 return;
             }
             void fetchList();
+            void fetchFourPlayer();
             void fetchGame();
-            timers = [setInterval(fetchList, 5000), setInterval(fetchGame, 1500), setInterval(updateClocks, 250)];
+            timers = [setInterval(fetchList, 5000), setInterval(fetchFourPlayer, 5000),
+                setInterval(fetchGame, 1500), setInterval(updateClocks, 250)];
         },
         onBoardReady: renderPosition,
     };
