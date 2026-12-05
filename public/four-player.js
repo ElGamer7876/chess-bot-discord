@@ -137,6 +137,7 @@ export function createFourPlayer({ api, navigate, signedIn, embedded, boardLibra
         const display = review ?? state;
         const bughouseBoard = state?.boards?.[state.seat >= 0 ? Math.floor(state.seat / 2) : 0];
         const out = state?.eliminated?.includes(state.seat) || state?.resigned?.includes(state.seat);
+        byId('heading').textContent = (state?.mode || byId('rules').value) === 'chaturaji' ? 'Chaturaji' : '4 Player Chess';
         let status = 'Find players or invite three friends.';
         if (!state && room) status = 'Loading room…';
         if (waiting) status = modeName(state.mode) + ' · ' + occupied + ' of 4 players ready · ' + state.control + ' · ' +
@@ -154,7 +155,7 @@ export function createFourPlayer({ api, navigate, signedIn, embedded, boardLibra
         if (waiting && !state.quick) byId('link').value = new URL('/four-player/' + room,
             embedded ? 'https://chess.bot.j8.cl' : location.origin).href;
         const signIn = byId('signin');
-        signIn.href = '/auth/login?next=' + encodeURIComponent(location.pathname);
+        signIn.href = '/auth/login?next=' + encodeURIComponent(location.pathname + (location.hash === '#chaturaji' ? location.hash : ''));
         signIn.hidden = authenticated || embedded || !!state && !waiting;
         byId('join').hidden = !waiting || !authenticated || joined || state.quick;
         byId('leave').hidden = !waiting || !joined;
@@ -442,6 +443,7 @@ export function createFourPlayer({ api, navigate, signedIn, embedded, boardLibra
             byId('review-result').textContent = '';
             busy = loading = false;
             if (!active) return;
+            if (!code && location.hash === '#chaturaji') byId('rules').value = 'chaturaji';
             byId('error').textContent = '';
             byId('copy').textContent = 'Copy link';
             render();

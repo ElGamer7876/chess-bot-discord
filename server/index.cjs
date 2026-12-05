@@ -163,11 +163,13 @@ app.get('/auth/callback', asyncRoute(async (req, res) => {
     res.clearCookie('chess_return', cookieOptions);
     const auth = await authorize(req.query.code, true);
     res.cookie('chess_session', auth.token, { ...cookieOptions, maxAge: sessionDuration });
-    res.redirect(safeReturn(cookie(req, 'chess_return')?.replaceAll('%2F', '/')));
+    let returnPath = '';
+    try { returnPath = decodeURIComponent(cookie(req, 'chess_return') || ''); } catch { /* Use the home page. */ }
+    res.redirect(safeReturn(returnPath));
 }));
 
 function safeReturn(path) {
-    if (['/privacy', '/settings', '/friends', '/puzzles', '/tv', '/leaderboard', '/review', '/four-player'].includes(path)) return path;
+    if (['/privacy', '/settings', '/friends', '/puzzles', '/tv', '/leaderboard', '/review', '/four-player', '/four-player#chaturaji'].includes(path)) return path;
     return typeof path === 'string' && (/^\/(?:games|partidas|players)\/[1-9][0-9]{0,18}$/.test(path) ||
         /^\/(?:challenge|four-player)\/[a-f0-9]{32}$/.test(path)) ? path : '/';
 }

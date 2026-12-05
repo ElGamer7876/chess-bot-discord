@@ -1580,6 +1580,7 @@ async function initialize() {
             navigate(url.pathname + url.hash);
         });
     }
+    byId('play-chaturaji').addEventListener('click', () => navigate('/four-player#chaturaji'));
     byId('lookup').addEventListener('submit', event => {
         event.preventDefault();
         navigate('/games/' + byId('game-id').value);
@@ -1607,7 +1608,7 @@ async function initialize() {
         if (game) showGame(game);
     });
     void loadChessground();
-    import('/four-player.js?v=11').then(({ createFourPlayer }) => {
+    import('/four-player.js?v=12').then(({ createFourPlayer }) => {
         fourPlayer = createFourPlayer({ api, navigate, signedIn: () => !!profile, embedded, boardLibrary: () => boardLibrary,
             renderSquares: board, promotionMove, sounds: () => sounds });
         const current = fourPlayerPath.exec(location.pathname);
