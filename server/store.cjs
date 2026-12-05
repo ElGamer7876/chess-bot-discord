@@ -299,17 +299,18 @@ async function ratings(uid, variant = 'standard') {
 
 async function leaderboard(category = 'rapid', mode = 'standard') {
     const four = ['teams', 'ffa', 'bughouse'].includes(mode);
-    if ((!four && mode !== 'standard') || !(four ? ['3+2', '5+2', '10+5'] : categories).includes(category)) {
+    if ((!four && !Object.hasOwn(variants, mode)) || !(four ? ['3+2', '5+2', '10+5'] : categories).includes(category)) {
         throw new GameError('Choose a valid leaderboard and time control.');
     }
     const control = four && mode !== 'teams' ? mode + ':' + category : category;
-    const table = four ? 'four_player_ratings' : 'player_ratings';
+    const variant = !four && mode !== 'standard';
+    const table = four ? 'four_player_ratings' : variant ? 'variant_ratings' : 'player_ratings';
     const column = four ? 'control' : 'category';
     const { rows } = await db.query(`SELECT p.uid, p.name, r.elo, r.played
         FROM ${table} r JOIN players p ON p.uid = r.uid
-        WHERE r.${column} = $1 AND r.played > 0 AND p.discord_id ~ '^[0-9]{16,22}$'
+        WHERE r.${column} = $1 ${variant ? 'AND r.variant = $2' : ''} AND r.played > 0 AND p.discord_id ~ '^[0-9]{16,22}$'
             AND p.preferences->>'visibility' IS DISTINCT FROM 'private'
-        ORDER BY r.elo DESC, r.uid LIMIT 50`, [control]);
+        ORDER BY r.elo DESC, r.uid LIMIT 50`, variant ? [control, mode] : [control]);
     let rank = 0;
     return rows.map((row, index) => {
         if (row.elo !== rows[index - 1]?.elo) rank = index + 1;

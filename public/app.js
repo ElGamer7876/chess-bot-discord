@@ -1467,6 +1467,13 @@ async function initialize() {
         fourRatings.append(new Option(label, 'four:' + mode));
     }
     byId('profile-rating-variant').append(fourRatings);
+    const fourLeaders = document.createElement('optgroup');
+    fourLeaders.label = 'Four-player';
+    for (const [mode, label] of [['teams', 'Teams'], ['ffa', 'Free-for-All'], ['bughouse', 'Bughouse']]) {
+        fourLeaders.append(new Option(label, mode));
+    }
+    byId('leaderboard-variant').replaceChildren(
+        ...Object.entries(variants).map(([value, variant]) => new Option(variant.name, value)), fourLeaders);
     byId('profile-rating-variant').addEventListener('change', showProfileRatings);
     byId('queue-variant').addEventListener('change', () => { if (profile) void updateRatings(); });
     byId('game-drop-role').addEventListener('change', updateDropSquares);
@@ -1497,11 +1504,11 @@ async function initialize() {
     byId('cancel-staged-move').addEventListener('click', clearStagedMove);
     byId('leaderboard-mode').addEventListener('change', showLeaderboard);
     byId('leaderboard-variant').addEventListener('change', event => {
-        const standard = event.target.value === 'standard';
-        byId('leaderboard-mode').replaceChildren(...(standard ?
+        const four = ['teams', 'ffa', 'bughouse'].includes(event.target.value);
+        byId('leaderboard-mode').replaceChildren(...(!four ?
             [['bullet', 'Bullet'], ['blitz', 'Blitz'], ['rapid', 'Rapid'], ['classical', 'Classical'], ['daily', 'Daily']] :
             [['3+2', '3+2'], ['5+2', '5+2'], ['10+5', '10+5']]).map(([value, label]) => new Option(label, value)));
-        byId('leaderboard-mode').value = standard ? 'rapid' : '5+2';
+        byId('leaderboard-mode').value = four ? '5+2' : 'rapid';
         void showLeaderboard();
     });
     byId('premove-cancel').addEventListener('click', clearPremove);
