@@ -1536,9 +1536,9 @@ async function initialize() {
         if (game) showGame(game);
     });
     void loadChessground();
-    import('/four-player.js?v=7').then(({ createFourPlayer }) => {
+    import('/four-player.js?v=8').then(({ createFourPlayer }) => {
         fourPlayer = createFourPlayer({ api, navigate, signedIn: () => !!profile, embedded, boardLibrary: () => boardLibrary,
-            renderSquares: board, promotionMove });
+            renderSquares: board, promotionMove, sounds });
         const current = fourPlayerPath.exec(location.pathname);
         fourPlayer.onRoute(!!current, current?.[1]);
     }).catch(() => { byId('four-player-error').textContent = 'The four-player board could not load. Reload and try again.'; });

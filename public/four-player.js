@@ -21,7 +21,7 @@ function clock(ms) {
     return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
 }
 
-export function createFourPlayer({ api, navigate, signedIn, embedded, boardLibrary, renderSquares, promotionMove }) {
+export function createFourPlayer({ api, navigate, signedIn, embedded, boardLibrary, renderSquares, promotionMove, sounds }) {
     const board = byId('board');
     const cells = [];
     const seats = colors.map((color, index) => {
@@ -298,6 +298,18 @@ export function createFourPlayer({ api, navigate, signedIn, embedded, boardLibra
     }
 
     function update(result) {
+        if (state?.code === result.code && state.status === 'active') {
+            if (result.status === 'finished') {
+                const outcome = result.winner == null ? 'draw' : result.seat < 0 ? undefined :
+                    (result.mode === 'ffa' ? result.winner === result.seat : result.winner === result.seat % 2) ? 'win' : 'loss';
+                sounds.play('end', outcome);
+            } else if (result.ply > state.ply) {
+                const move = result.history.at(-1);
+                const target = move?.to && state.board?.find((_, index) => squareName(index % 14, Math.floor(index / 14)) === move.to);
+                sounds.play(move?.san?.includes('x') || target ? 'capture' :
+                    move?.san?.includes('+') || result.checked != null ? 'check' : 'move');
+            }
+        }
         if (state?.ply !== result.ply || state?.status !== result.status || state?.seat !== result.seat) {
             selected = promotion = null;
         }
