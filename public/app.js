@@ -969,6 +969,16 @@ async function updateRatings() {
 function showProfileRatings() {
     if (!profileRatings) return;
     const variant = byId('profile-rating-variant').value;
+    if (variant.startsWith('four:')) {
+        const mode = variant.slice(5);
+        const ratings = ['3+2', '5+2', '10+5'].map(control => {
+            const key = mode === 'teams' ? control : mode + ':' + control;
+            const rating = profileRatings.fourPlayerRatings?.find(item => item.control === key);
+            return { category: control, elo: rating?.elo ?? 1500, played: rating?.played ?? 0 };
+        });
+        showRatings(byId('profile-ratings'), ratings);
+        return;
+    }
     const ratings = variant === 'standard' ? profileRatings.ratings : profileRatings.ratings.map(({ category }) =>
         profileRatings.variantRatings?.find(item => item.variant === variant && item.category === category) || { category, elo: 1500, played: 0 });
     showRatings(byId('profile-ratings'), ratings);
@@ -1450,6 +1460,12 @@ async function initialize() {
     for (const id of ['challenge-variant', 'queue-variant', 'engine-variant', 'profile-rating-variant']) {
         byId(id).replaceChildren(...Object.entries(variants).map(([value, variant]) => new Option(variant.name, value)));
     }
+    const fourRatings = document.createElement('optgroup');
+    fourRatings.label = 'Four-player';
+    for (const [mode, label] of [['teams', 'Teams'], ['ffa', 'Free-for-All'], ['bughouse', 'Bughouse']]) {
+        fourRatings.append(new Option(label, 'four:' + mode));
+    }
+    byId('profile-rating-variant').append(fourRatings);
     byId('profile-rating-variant').addEventListener('change', showProfileRatings);
     byId('queue-variant').addEventListener('change', () => { if (profile) void updateRatings(); });
     byId('game-drop-role').addEventListener('change', updateDropSquares);

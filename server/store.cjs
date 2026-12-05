@@ -365,7 +365,7 @@ async function publicProfile(id, viewer) {
     const account = rows[0];
     if (!account) throw new GameError('Player not found.', 404);
     if (account.visibility === 'private' && viewer !== uid) throw new GameError('This player’s profile is private.', 403);
-    const [scores, games, totals, headToHead, variantScores] = await Promise.all([
+    const [scores, games, totals, headToHead, variantScores, fourScores] = await Promise.all([
         ratings(uid), recentGames(uid, viewer !== uid),
         db.query(`SELECT count(*)::integer AS played,
             count(*) FILTER (WHERE state->>'result' = '1/2-1/2')::integer AS draws,
@@ -374,12 +374,14 @@ async function publicProfile(id, viewer) {
             FROM games WHERE (white_uid = $1 OR black_uid = $1) AND state->>'status' = 'finished'`, [uid]),
         viewer && viewer !== uid ? sharedGameRecord(uid, viewer) : null,
         db.query('SELECT variant, category, elo, played FROM variant_ratings WHERE uid = $1', [uid]),
+        db.query('SELECT control, elo, played FROM four_player_ratings WHERE uid = $1', [uid]),
     ]);
     const { played, draws, wins } = totals.rows[0];
     const friendship = viewer && viewer !== uid ?
         { relationship: account.relationship, canRequest: account.accepts_requests,
             ...(account.accepts_challenges ? {} : { canChallenge: false }) } : null;
-    return { uid, name: account.name, username: account.username, bio: account.bio, ratings: scores, variantRatings: variantScores.rows, games,
+    return { uid, name: account.name, username: account.username, bio: account.bio, ratings: scores,
+        variantRatings: variantScores.rows, fourPlayerRatings: fourScores.rows, games,
         record: { played, wins, draws, losses: played - wins - draws }, headToHead, friendship };
 }
 
