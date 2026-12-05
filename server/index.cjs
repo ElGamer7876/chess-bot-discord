@@ -15,8 +15,9 @@ const { leaseDailyNotices, finishDailyNotice } = require('./daily-notices.cjs');
 const { reportFairPlay, scanFairPlayGame, fairPlayReview } = require('./fair-play.mjs');
 const { liveGames, liveFourPlayerGames } = require('./tv.cjs');
 const { createOpenChallenge, openChallenge, changeOpenChallenge, listedChallenges } = require('./open-challenges.cjs');
-const { createFourPlayer, fourPlayerRoom, listFourPlayer, recentFourPlayer, matchFourPlayer, playBughouseEngineTurn, playFourPlayerEngineTurn, reviewFourPlayerRoom } =
+const { createFourPlayer, fourPlayerRoom, listFourPlayer, fourPlayerCounts, recentFourPlayer, matchFourPlayer, playBughouseEngineTurn, playFourPlayerEngineTurn, reviewFourPlayerRoom } =
     require('./four-player.cjs');
+const { fourPlayerEngineAvailable } = require('./four-player-engine.cjs');
 const { renderBoardImage } = require('./board-image.cjs');
 
 const app = express();
@@ -179,11 +180,14 @@ app.get('/api/tv', asyncRoute(async (req, res) => res.json(await liveGames(req.q
 app.get('/api/tv/four-player', asyncRoute(async (_req, res) => res.json(await liveFourPlayerGames())));
 app.get('/api/leaderboard', asyncRoute(async (req, res) => res.json(await leaderboard(req.query.mode, req.query.variant))));
 app.get('/api/lobby', asyncRoute(async (req, res) => res.json({ modes: await lobbyCounts(req.query.variant), engine: engineAvailable(req.query.variant) })));
-app.get('/api/engine/status', (req, res) => res.json(engineStatus(req.query.variant)));
+app.get('/api/engine/status', (req, res) => res.json(req.query.variant === 'chaturaji' ? {
+    available: fourPlayerEngineAvailable('chaturaji'), primary: { id: 'flutteraji', name: 'Flutteraji' }, alternatives: [],
+} : engineStatus(req.query.variant)));
 app.post('/api/four-player', asyncRoute(async (req, res) => {
     res.status(201).json(await createFourPlayer(await webPlayer(req), req.body || {}));
 }));
 app.get('/api/four-player', asyncRoute(async (_req, res) => res.json(await listFourPlayer())));
+app.get('/api/four-player/counts', asyncRoute(async (req, res) => res.json({ modes: await fourPlayerCounts(req.query.mode) })));
 app.get('/api/me/four-player', asyncRoute(async (req, res) => res.json(await recentFourPlayer((await requireSession(req)).uid))));
 app.post('/api/four-player/quick', asyncRoute(async (req, res) => {
     res.json(await matchFourPlayer(await webPlayer(req), req.body || {}));

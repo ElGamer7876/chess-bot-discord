@@ -9,7 +9,7 @@
     <script src="/theme.js?v=3"></script>
     <link rel="stylesheet" href="/styles.css?v=22">
     <link rel="stylesheet" href="/generated/board.css">
-    <script type="module" src="/app.js?v=54"></script>
+    <script type="module" src="/app.js?v=55"></script>
 </head>
 <body>
     <header class="top" id="top">
@@ -68,6 +68,7 @@
                         <button class="lpool" type="button" data-pace="3+0" aria-pressed="false"><span class="clock">3+0</span>Blitz</button>
                         <button class="lpool" type="button" data-pace="blitz" aria-pressed="false"><span class="clock">3+2</span>Blitz</button>
                         <button class="lpool" type="button" data-pace="5+0" aria-pressed="false"><span class="clock">5+0</span>Blitz</button>
+                        <button class="lpool" type="button" data-pace="5+2" hidden><span class="clock">5+2</span>Blitz</button>
                         <button class="lpool" type="button" data-pace="5+3" aria-pressed="false"><span class="clock">5+3</span>Blitz</button>
                         <button class="lpool" type="button" data-pace="10+0" aria-pressed="false"><span class="clock">10+0</span>Rapid</button>
                         <button class="lpool" type="button" data-pace="rapid" aria-pressed="true"><span class="clock">10+5</span>Rapid</button>
@@ -126,7 +127,6 @@
                     <button type="button" id="new-open-game" aria-controls="challenge-panel" aria-expanded="false">Create a game</button>
                     <button type="button" id="new-friend-game" class="icon-action" aria-controls="challenge-panel" aria-expanded="false"><svg class="action-icon" aria-hidden="true"><use href="/assets/actions.svg#challenge"/></svg>Challenge a friend</button>
                     <button type="button" id="new-engine-game" aria-controls="engine-panel" aria-expanded="false">Play with bot</button>
-                    <button type="button" id="play-chaturaji">Play Chaturaji · 4 players</button>
                 </div>
                 <section class="panel" id="sign-in-panel">
                     <a class="primary" id="login" href="/auth/login">Sign in with Discord</a>

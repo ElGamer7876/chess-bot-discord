@@ -34,10 +34,12 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
     async function updateCounts() {
         const selected = byId('queue-variant').value;
         try {
-            const { modes } = await api('/api/lobby?variant=' + encodeURIComponent(selected));
+            const { modes } = await api(selected === 'chaturaji' ? '/api/four-player/counts?mode=chaturaji' :
+                '/api/lobby?variant=' + encodeURIComponent(selected));
             if (byId('queue-variant').value !== selected) return;
             for (const tile of tiles) {
-                const count = modes[tile.dataset.pace];
+                const pace = selected === 'chaturaji' ? ({ blitz: '3+2', rapid: '10+5' }[tile.dataset.pace] || tile.dataset.pace) : tile.dataset.pace;
+                const count = modes[pace];
                 if (count) tile.querySelector('.mode-count').textContent = count.playing + ' playing | ' + count.waiting + ' waiting';
             }
         } catch {
@@ -64,6 +66,15 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
         if (queueBusy || !signedIn()) return;
         queueBusy = true;
         try {
+            if (byId('queue-variant').value === 'chaturaji') {
+                if (action !== 'join') return;
+                if (byId('queue-limit-elo').checked) throw new Error('Elo range matching is not available for four-player rooms yet.');
+                const control = { blitz: '3+2', '5+2': '5+2', rapid: '10+5' }[preset];
+                if (!control) throw new Error('Choose a Chaturaji time control.');
+                const room = await api('/api/four-player/quick', { control, mode: 'chaturaji', rated: byId('queue-rated').value === 'rated' });
+                if (inLobby) navigate('/four-player/' + room.code);
+                return;
+            }
             let range;
             if (action === 'join' && byId('queue-limit-elo').checked) {
                 const min = byId('queue-min-elo'), max = byId('queue-max-elo');
@@ -94,13 +105,18 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
     }
 
     byId('queue-rated').addEventListener('change', () => {
-        byId('queue-color-field').hidden = byId('queue-rated').value === 'rated';
+        byId('queue-color-field').hidden = byId('queue-rated').value === 'rated' || byId('queue-variant').value === 'chaturaji';
     });
     byId('queue-limit-elo').addEventListener('change', event => {
         byId('queue-elo-range').hidden = !event.target.checked;
     });
     byId('leave-queue').addEventListener('click', () => queue('leave'));
     byId('queue-variant').addEventListener('change', () => {
+        const chaturaji = byId('queue-variant').value === 'chaturaji';
+        for (const tile of document.querySelectorAll('#open-challenge [data-pace]')) {
+            tile.hidden = chaturaji ? !['blitz', '5+2', 'rapid'].includes(tile.dataset.pace) : tile.dataset.pace === '5+2';
+        }
+        byId('queue-color-field').hidden = chaturaji || byId('queue-rated').value === 'rated';
         for (const tile of tiles) {
             tile.removeAttribute('data-waiting');
             tile.querySelector('.mode-count').textContent = '';
@@ -115,8 +131,17 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
     }, 4000);
 
     const engineModes = byId('engine-pace');
-    engineModes.replaceChildren(...Array.from(byId('challenge-pace').options)
-        .filter(option => !['custom', 'custom-daily', 'untimed'].includes(option.value)).map(option => option.cloneNode(true)));
+    const standardPaces = Array.from(byId('challenge-pace').options)
+        .filter(option => !['custom', 'custom-daily', 'untimed'].includes(option.value)).map(option => option.cloneNode(true));
+    const updateEnginePaces = () => {
+        const previous = engineModes.value;
+        const options = byId('engine-variant').value === 'chaturaji' ?
+            [new Option('Blitz · 3+2', 'blitz'), new Option('Blitz · 5+2', '5+2'), new Option('Rapid · 10+5', 'rapid')] :
+            standardPaces.map(option => option.cloneNode(true));
+        engineModes.replaceChildren(...options);
+        engineModes.value = options.some(option => option.value === previous) ? previous : 'rapid';
+    };
+    updateEnginePaces();
     const engineForm = byId('engine-game');
     const engineChoice = byId('engine-choice');
     const isRated = () => byId('engine-level').value === 'matched' && byId('engine-rated').checked;
@@ -129,7 +154,7 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
         byId('engine-range-field').hidden = !range;
         byId('engine-min-elo').disabled = byId('engine-max-elo').disabled = !range;
         byId('engine-rated-field').hidden = level !== 'matched';
-        byId('engine-color-field').hidden = isRated();
+        byId('engine-color-field').hidden = isRated() || byId('engine-variant').value === 'chaturaji';
         const alternatives = engineStatus?.alternatives || [];
         const canChoose = !isRated() && alternatives.length > 0;
         const previous = engineChoice.value;
@@ -147,6 +172,7 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
             : (engineStatus ? 'The engine for this variant is temporarily unavailable.' : ''));
     };
     byId('engine-variant').addEventListener('change', () => {
+        updateEnginePaces();
         engineStatus = undefined;
         syncEngine();
         void updateEngine();
@@ -173,8 +199,15 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
                 minElo: level === 'range' ? byId('engine-min-elo').valueAsNumber : undefined,
                 maxElo: level === 'range' ? byId('engine-max-elo').valueAsNumber : undefined,
             };
-            const game = await api('/api/engine/game', config);
-            navigate('/games/' + game.id);
+            if (config.variant === 'chaturaji') {
+                const control = { blitz: '3+2', '5+2': '5+2', rapid: '10+5' }[config.preset];
+                const room = await api('/api/four-player', { control, mode: 'chaturaji', bots: true, visibility: 'private',
+                    rated: config.rated, customElo: config.customElo, minElo: config.minElo, maxElo: config.maxElo });
+                navigate('/four-player/' + room.code);
+            } else {
+                const game = await api('/api/engine/game', config);
+                navigate('/games/' + game.id);
+            }
         } catch (error) {
             errorText.textContent = error.message;
         } finally {
@@ -366,3 +399,4 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
         },
     };
 }
+

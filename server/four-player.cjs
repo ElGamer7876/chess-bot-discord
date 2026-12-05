@@ -325,6 +325,22 @@ async function listFourPlayer() {
         rated: state.rated === true, occupied: state.seats.filter(Boolean).length }));
 }
 
+async function fourPlayerCounts(mode = 'chaturaji') {
+    if (!['teams', 'ffa', 'bughouse', 'chaturaji'].includes(mode)) throw new GameError('Choose a supported four-player mode.');
+    const { rows } = await db.query(`SELECT r.state->>'control' AS control, r.state->>'status' AS status,
+        count(*)::integer AS count FROM four_player_rooms r
+        CROSS JOIN LATERAL jsonb_array_elements_text(r.state->'seats') AS seat(uid)
+        JOIN players p ON p.uid::text = seat.uid
+        WHERE r.state->>'mode' = $1 AND r.state->>'visibility' = 'public'
+          AND r.state->>'status' IN ('active', 'waiting') AND p.discord_id ~ '^[0-9]{16,22}$'
+          AND (r.state->>'status' <> 'waiting' OR (r.state->>'createdAt')::bigint > $2)
+        GROUP BY 1, 2`, [mode, Date.now() - quickLifetime]);
+    return Object.fromEntries(Object.keys(controls).map(control => [control, {
+        playing: rows.find(row => row.control === control && row.status === 'active')?.count || 0,
+        waiting: rows.find(row => row.control === control && row.status === 'waiting')?.count || 0,
+    }]));
+}
+
 async function recentFourPlayer(uid) {
     const { rows } = await db.query(`SELECT code, state FROM four_player_rooms
         WHERE (state->'seats') ? $1
@@ -583,6 +599,6 @@ async function reviewFourPlayerRoom(code, viewer, query) {
     };
 }
 
-module.exports = { createFourPlayer, fourPlayerRoom, listFourPlayer, recentFourPlayer, matchFourPlayer, playBughouseEngineTurn,
+module.exports = { createFourPlayer, fourPlayerRoom, listFourPlayer, fourPlayerCounts, recentFourPlayer, matchFourPlayer, playBughouseEngineTurn,
     playFourPlayerEngineTurn, reviewFourPlayerRoom };
 

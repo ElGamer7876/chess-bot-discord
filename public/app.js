@@ -984,8 +984,13 @@ function showRatings(container, ratings) {
 async function updateRatings() {
     const variant = byId('queue-variant').value;
     try {
-        const scores = await api('/api/me/ratings?variant=' + encodeURIComponent(variant));
-        if (variant === byId('queue-variant').value) showRatings(byId('ratings'), scores);
+        const scores = variant === 'chaturaji' ? (await api('/api/players/' + profile.uid)).fourPlayerRatings :
+            await api('/api/me/ratings?variant=' + encodeURIComponent(variant));
+        const displayed = variant === 'chaturaji' ? ['3+2', '5+2', '10+5'].map(control => {
+            const score = scores.find(item => item.control === 'chaturaji:' + control);
+            return { category: control, elo: score?.elo ?? 1500, played: score?.played ?? 0 };
+        }) : scores;
+        if (variant === byId('queue-variant').value) showRatings(byId('ratings'), displayed);
     } catch (error) {
         byId('ratings-error').textContent = error.message;
     }
@@ -1486,6 +1491,7 @@ async function initialize() {
     for (const id of ['challenge-variant', 'queue-variant', 'engine-variant', 'profile-rating-variant']) {
         byId(id).replaceChildren(...Object.entries(variants).map(([value, variant]) => new Option(variant.name, value)));
     }
+    for (const id of ['queue-variant', 'engine-variant']) byId(id).append(new Option('Chaturaji · 4 players', 'chaturaji'));
     const fourRatings = document.createElement('optgroup');
     fourRatings.label = 'Four-player';
     for (const [mode, label] of [['teams', 'Teams'], ['ffa', 'Free-for-All'], ['bughouse', 'Bughouse'], ['chaturaji', 'Chaturaji']]) {
@@ -1581,7 +1587,6 @@ async function initialize() {
             navigate(url.pathname + url.hash);
         });
     }
-    byId('play-chaturaji').addEventListener('click', () => navigate('/four-player#chaturaji'));
     byId('lookup').addEventListener('submit', event => {
         event.preventDefault();
         navigate('/games/' + byId('game-id').value);
@@ -1623,7 +1628,7 @@ async function initialize() {
         tv = createTv({ api, clock, boardLibrary: () => boardLibrary, renderSquares: board, internalPath, controlLabel, showPlayerName });
         tv.setActive(tvPath.test(location.pathname));
     }).catch(() => { byId('tv-status').textContent = 'Chess TV could not load. Reload and try again.'; });
-    import('/play-modes.js?v=12').then(({ createPlayModes }) => {
+    import('/play-modes.js?v=13').then(({ createPlayModes }) => {
         playModes = createPlayModes({
             api, navigate, signedIn: () => !!profile, gameState: () => ({ game, reviewPly }),
             boardLibrary: () => boardLibrary, renderSquares: board, promotionMove, sounds: () => sounds, showSuggestion,
