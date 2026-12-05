@@ -181,6 +181,10 @@ CREATE INDEX IF NOT EXISTS four_player_bughouse_engine_queue
 ON four_player_rooms (((state->'engine'->>'lastAt')::bigint), code)
 WHERE state->>'status' = 'active' AND state ? 'engine' AND state->>'mode' = 'bughouse';
 
+CREATE INDEX IF NOT EXISTS four_player_engine_queue
+ON four_player_rooms (((state->'engine'->>'lastAt')::bigint), code)
+WHERE state->>'status' = 'active' AND state ? 'engine' AND state->>'mode' IN ('teams', 'ffa');
+
 CREATE TABLE IF NOT EXISTS four_player_ratings (
     uid bigint NOT NULL REFERENCES players(uid),
     control text NOT NULL,

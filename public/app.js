@@ -1487,7 +1487,7 @@ async function initialize() {
         if (game) showGame(game);
     });
     void loadChessground();
-    import('/four-player.js?v=5').then(({ createFourPlayer }) => {
+    import('/four-player.js?v=6').then(({ createFourPlayer }) => {
         fourPlayer = createFourPlayer({ api, navigate, signedIn: () => !!profile, embedded, boardLibrary: () => boardLibrary,
             renderSquares: board, promotionMove });
         const current = fourPlayerPath.exec(location.pathname);
