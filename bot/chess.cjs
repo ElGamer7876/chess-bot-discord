@@ -60,6 +60,8 @@ const data = new SlashCommandBuilder()
             .addBooleanOption(option => option.setName('listed').setDescription('List this room in the public lobby')))
         .addSubcommand(command => command.setName('play').setDescription('Find three other players without a room host')
             .addStringOption(teamClock).addStringOption(fourMode).addBooleanOption(teamRated))
+        .addSubcommand(command => command.setName('bot').setDescription('Play Bughouse with three Fairy-Stockfish seats')
+            .addStringOption(teamClock).addBooleanOption(teamRated))
         .addSubcommand(command => roomOption(command.setName('join').setDescription('Take an open seat')))
         .addSubcommand(command => roomOption(command.setName('position').setDescription('View the board, turn and clocks')))
         .addSubcommand(command => roomOption(command.setName('leave').setDescription('Leave a waiting room')))
@@ -467,10 +469,11 @@ function setup(secret = configuredSecret()) {
             const joinButton = button && interaction.customId.startsWith('chess:room_join:');
             if (group === 'fourplayer' || joinButton) {
                 const player = actor(interaction.user);
-                if (command === 'create' || command === 'play') {
+                if (['create', 'play', 'bot'].includes(command)) {
                     const room = await request('/api/bot/four-player', {
                         actor: player, control: interaction.options.getString('clock') ?? '5+2', quick: command === 'play',
-                        mode: interaction.options.getString('mode') ?? 'teams',
+                        mode: command === 'bot' ? 'bughouse' : interaction.options.getString('mode') ?? 'teams',
+                        bots: command === 'bot',
                         rated: interaction.options.getBoolean('rated') ?? false,
                         visibility: command === 'create' && interaction.options.getBoolean('listed') ? 'public' : 'private',
                     });

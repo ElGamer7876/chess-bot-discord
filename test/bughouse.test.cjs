@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { startBughouse, expireBughouse, makeBughouseMove, bughouseView } = require('../server/bughouse.mjs');
+const { startBughouse, expireBughouse, makeBughouseMove, bughouseView, bughouseEngineTurns } = require('../server/bughouse.mjs');
 
 function match() {
     const state = { status: 'active', clocks: [180_000, 180_000, 180_000, 180_000], increment: 2, history: [] };
@@ -9,6 +9,17 @@ function match() {
 }
 
 const move = (state, seat, notation, now) => makeBughouseMove(state, seat, { operation: 'move', move: notation }, now);
+
+test('Bughouse schedules bot seats on both boards and gives the oldest turn priority', () => {
+    const state = match();
+    state.seats = ['human', 'bot-a', 'bot-b', 'bot-c'];
+    state.engine = { uids: ['bot-a', 'bot-b', 'bot-c'] };
+    assert.deepEqual(bughouseEngineTurns(state).map(turn => turn.uid), ['bot-c']);
+    move(state, 0, 'e4', 1100);
+    assert.deepEqual(bughouseEngineTurns(state).map(turn => turn.uid), ['bot-c', 'bot-a']);
+    move(state, 3, 'd4', 1200);
+    assert.deepEqual(bughouseEngineTurns(state).map(turn => turn.uid), ['bot-a', 'bot-b']);
+});
 
 test('Bughouse transfers captures only to the teammate and spends their reserve on their own board', () => {
     const state = match();

@@ -4,7 +4,10 @@ const { GameError } = require('./game.mjs');
 const { ratingChange } = require('./elo.cjs');
 const { colors, squareName, parseSquare, newPosition, inCheck, legalMoves, applyMove, repetitionKey } = require('./four-player-rules.cjs');
 const { applyFfaMove, resolveFfaTurn, forfeitFfaSeat } = require('./four-player-ffa.cjs');
-const { startBughouse, expireBughouse, resignBughouse, makeBughouseMove, bughouseView } = require('./bughouse.mjs');
+const { startBughouse, expireBughouse, resignBughouse, makeBughouseMove, bughouseView, bughouseEngineTurns } = require('./bughouse.mjs');
+const { engineAvailable, bughouseMove } = require('./engine.mjs');
+const { legalEngineMove } = require('./engine-variants.mjs');
+const { variantPosition } = require('./variant-rules.mjs');
 
 const openingMs = 30_000;
 const roomLifetime = 24 * 60 * 60 * 1000;
@@ -61,15 +64,18 @@ async function recordRoomRatings(client, state) {
     const penalty = state.penalizedSeat;
     if (!state.rated || (state.status !== 'finished' && penalty === undefined) || state.ratings) return;
     const ffa = state.mode === 'ffa';
-    const args = [state.seats, ratingPool(state)];
+    const args = [state.seats.filter(uid => !state.engine?.uids.includes(uid)), ratingPool(state)];
     await client.query(`INSERT INTO four_player_ratings (uid, control)
         SELECT uid, $2 FROM unnest($1::bigint[]) AS uid ORDER BY uid ON CONFLICT DO NOTHING`, args);
     const { rows } = await client.query(`SELECT uid, elo, played FROM four_player_ratings
         WHERE uid = ANY($1::bigint[]) AND control = $2 ORDER BY uid FOR UPDATE`, args);
-    const scores = state.seats.map(uid => rows.find(row => row.uid === uid));
+    const scores = state.seats.map(uid => state.engine?.uids.includes(uid) ? { elo: state.engine.elo, played: 0 } :
+        rows.find(row => row.uid === uid));
     const teamElo = [(scores[0].elo + scores[2].elo) / 2, (scores[1].elo + scores[3].elo) / 2];
     state.ratings = scores.map(({ elo, played }, index) => {
-        if (penalty !== undefined && index !== penalty) return { before: elo, after: elo };
+        if (state.engine?.uids.includes(state.seats[index]) || (penalty !== undefined && index !== penalty)) {
+            return { before: elo, after: elo };
+        }
         if (ffa) {
             const opponents = scores.flatMap((opponent, seat) => seat === index ? [] : [{ ...opponent, points: state.points[seat] }]);
             const rivalElo = opponents.reduce((sum, opponent) => sum + opponent.elo, 0) / opponents.length;
@@ -82,7 +88,7 @@ async function recordRoomRatings(client, state) {
         return { before: elo, after: elo + ratingChange(elo, teamElo[1 - side], result, played) };
     });
     for (const [index, uid] of state.seats.entries()) {
-        if (penalty !== undefined && index !== penalty) continue;
+        if (state.engine?.uids.includes(uid) || (penalty !== undefined && index !== penalty)) continue;
         await client.query('UPDATE four_player_ratings SET elo = $3, played = played + $4 WHERE uid = $1 AND control = $2',
             [uid, args[1], state.ratings[index].after, penalty === undefined ? 1 : 0]);
     }
@@ -141,7 +147,7 @@ function view(code, state, viewer, now, players) {
         board: position?.board, lastMove: history.at(-1), history: history.slice(-100), ply: history.length,
         host: 'owner' in state ? !!viewer && state.owner === viewer : seat === 0,
         rated: state.rated === true, public: state.visibility === 'public', quick: state.quick === true,
-        mode: state.mode || 'teams',
+        mode: state.mode || 'teams', engine: state.engine?.id,
         ...(state.mode === 'bughouse' && bughouseView(state, seat, now)),
         ...(state.mode === 'ffa' && { points: state.points, eliminated: position?.eliminated || [], resigned: position?.resigned || [] }),
         ratings: state.ratings || null, reason: state.reason, serverTime: now,
@@ -154,14 +160,44 @@ async function roomPlayers(client, state) {
     const { rows } = await client.query(`SELECT p.uid, p.name, COALESCE(r.elo, 1500) AS elo FROM players p
         LEFT JOIN four_player_ratings r ON r.uid = p.uid AND r.control = $2 WHERE p.uid = ANY($1::bigint[])`,
         [state.seats.filter(Boolean), ratingPool(state)]);
-    return new Map(rows.map(player => [player.uid, player]));
+    return new Map(rows.map(player => [player.uid, state.engine?.uids.includes(player.uid) ?
+        { ...player, elo: state.engine.elo, bot: true } : player]));
 }
 
 async function createFourPlayer(actor, input) {
     const state = roomState(actor, input);
+    if (input.bots === true) return createBughouseBotRoom(actor, state);
     const code = randomBytes(16).toString('hex');
     await db.query('INSERT INTO four_player_rooms (code, state) VALUES ($1, $2)', [code, state]);
     return view(code, state, actor.uid, state.createdAt, await roomPlayers(db, state));
+}
+
+async function createBughouseBotRoom(actor, state) {
+    if (state.mode !== 'bughouse') throw new GameError('Choose Bughouse to play with bots.');
+    if (!engineAvailable('bughouse')) throw new GameError('The Bughouse engine is temporarily unavailable.', 503);
+    return transaction(async client => {
+        await client.query('SELECT pg_advisory_xact_lock($1::bigint)', [(-BigInt(actor.uid)).toString()]);
+        const now = Date.now();
+        const existing = await client.query(`SELECT code, state FROM four_player_rooms
+            WHERE state->>'status' = 'active' AND state ? 'engine' AND state->>'owner' = $1 FOR UPDATE`, [actor.uid]);
+        for (const room of existing.rows) {
+            if (!expire(room.state, now)) return view(room.code, room.state, actor.uid, now, await roomPlayers(client, room.state));
+            await recordRoomRatings(client, room.state);
+            await client.query('UPDATE four_player_rooms SET state = $2 WHERE code = $1', [room.code, room.state]);
+        }
+        const { rows: bots } = await client.query(`INSERT INTO players (discord_id, name)
+            VALUES ('engine:bughouse:a', 'Fairy-Stockfish A'), ('engine:bughouse:b', 'Fairy-Stockfish B'), ('engine:bughouse:c', 'Fairy-Stockfish C')
+            ON CONFLICT (discord_id) DO UPDATE SET name = EXCLUDED.name RETURNING uid`);
+        const rating = await client.query('SELECT elo FROM four_player_ratings WHERE uid = $1 AND control = $2', [actor.uid, ratingPool(state)]);
+        const uids = bots.map(bot => bot.uid);
+        state.engine = { id: 'fairy-stockfish', uids, elo: rating.rows[0]?.elo ?? 1500, lastAt: now };
+        state.seats = [actor.uid, ...uids];
+        state.visibility ??= 'private';
+        startRoom(state, now);
+        const code = randomBytes(16).toString('hex');
+        await client.query('INSERT INTO four_player_rooms (code, state) VALUES ($1, $2)', [code, state]);
+        return view(code, state, actor.uid, now, await roomPlayers(client, state));
+    });
 }
 
 function roomState(actor, input, quick = false) {
@@ -187,6 +223,7 @@ async function listFourPlayer() {
 }
 
 async function matchFourPlayer(actor, input) {
+    if (input.bots === true) throw new GameError('Use Play with bots for a Bughouse game against the engine.');
     const candidate = roomState(actor, input, true);
     return transaction(async client => {
         await client.query('SELECT pg_advisory_xact_lock(2, 1)');
@@ -277,4 +314,43 @@ async function fourPlayerRoom(code, viewer, input) {
     });
 }
 
-module.exports = { createFourPlayer, fourPlayerRoom, listFourPlayer, matchFourPlayer };
+async function playBughouseEngineTurn() {
+    if (!engineAvailable('bughouse')) return;
+    const { rows } = await db.query(`SELECT code, state FROM four_player_rooms
+        WHERE state->>'status' = 'active' AND state ? 'engine' AND state->>'mode' = 'bughouse'
+        ORDER BY (state->'engine'->>'lastAt')::bigint, code LIMIT 1`);
+    if (!rows.length) return;
+    const { code, state } = rows[0];
+    let turn;
+    let move;
+    if (!expire(state, Date.now())) {
+        for (const candidate of bughouseEngineTurns(state)) {
+            const position = variantPosition('crazyhouse', candidate.fen);
+            if (!position.hasDests()) continue; // A teammate may still send a piece to this board.
+            const search = bughouseMove(candidate.fen, state.engine.elo);
+            if (!search) return;
+            move = legalEngineMove(position, 'bughouse', await search);
+            if (move) {
+                turn = candidate;
+                break;
+            }
+        }
+    }
+    await transaction(async client => {
+        const result = await client.query('SELECT state FROM four_player_rooms WHERE code = $1 FOR UPDATE', [code]);
+        const fresh = result.rows[0]?.state;
+        if (fresh?.status !== 'active' || fresh.engine?.lastAt !== state.engine.lastAt) return;
+        const now = Date.now();
+        if (!expire(fresh, now) && turn) {
+            const board = fresh.boards[turn.board];
+            if (board.fen === turn.fen && board.turnAt === turn.turnAt) {
+                makeBughouseMove(fresh, fresh.seats.indexOf(turn.uid), { operation: 'move', move }, now);
+            }
+        }
+        fresh.engine.lastAt = now;
+        await recordRoomRatings(client, fresh);
+        await client.query('UPDATE four_player_rooms SET state = $2 WHERE code = $1', [code, fresh]);
+    });
+}
+
+module.exports = { createFourPlayer, fourPlayerRoom, listFourPlayer, matchFourPlayer, playBughouseEngineTurn };

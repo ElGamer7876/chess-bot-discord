@@ -135,6 +135,7 @@ export function createFourPlayer({ api, navigate, signedIn, embedded, boardLibra
         if (state?.status === 'cancelled') status = 'Game cancelled · ' + state.reason;
         byId('status').textContent = status;
         byId('create').hidden = !!room || !authenticated;
+        byId('bots').hidden = byId('rules').value !== 'bughouse';
         byId('invite').hidden = !waiting || state.quick;
         if (waiting && !state.quick) byId('link').value = new URL('/four-player/' + room,
             embedded ? 'https://chess.bot.j8.cl' : location.origin).href;
@@ -157,6 +158,7 @@ export function createFourPlayer({ api, navigate, signedIn, embedded, boardLibra
         if (!state) return;
         for (const [index, seat] of seats.entries()) {
             seat.name.textContent = state.seats[index]?.name || 'Open seat';
+            if (state.engine && state.seats[index]) seat.name.textContent += ' · ' + state.seats[index].elo;
             if (index === state.seat) seat.name.textContent += ' (you)';
             if (ffa && state.seats[index]) {
                 seat.name.textContent += ' · ' + points(state.points[index]) + ' pts';
@@ -281,9 +283,11 @@ export function createFourPlayer({ api, navigate, signedIn, embedded, boardLibra
 
     byId('create').addEventListener('submit', event => {
         event.preventDefault();
+        const type = event.submitter?.value;
         void action({ control: byId('control').value, rated: byId('mode').value === 'rated',
-            visibility: byId('visibility').value, mode: byId('rules').value }, event.submitter?.value === 'quick');
+            visibility: byId('visibility').value, mode: byId('rules').value, bots: type === 'bots' }, type === 'quick');
     });
+    byId('rules').addEventListener('change', render);
     byId('join').addEventListener('click', () => action({ operation: 'join' }));
     byId('leave').addEventListener('click', () => action({ operation: 'leave' }));
     byId('resign').addEventListener('click', () => {

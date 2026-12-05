@@ -27,7 +27,7 @@ function advertisedVariants(line) {
 }
 
 function legacyEngine(variant) {
-    return fairyVariants[variant] ? 'fairy-stockfish' : 'stockfish19';
+    return engineRules(variant) ? 'fairy-stockfish' : 'stockfish19';
 }
 
 function primaryEngine(variant) {
@@ -40,7 +40,7 @@ function enginePath(variant, id) {
 }
 
 function engineAvailable(variant = 'standard', id = primaryEngine(variant)) {
-    if (!Object.hasOwn(variants, variant) ||
+    if ((!Object.hasOwn(variants, variant) && variant !== 'bughouse') ||
         (id !== primaryEngine(variant) && id !== legacyEngine(variant))) return false;
     try {
         const path = enginePath(variant, id);
@@ -55,7 +55,7 @@ function engineAvailable(variant = 'standard', id = primaryEngine(variant)) {
             const verified = probe.status === 0 && lines.some(line => engines[id].identity.test(line));
             engineProbes.set(path, { ino, mtimeMs, names: new Set(verified && option ? advertisedVariants(option) : []) });
         }
-        return engineProbes.get(path).names.has(fairyVariants[variant]);
+        return engineProbes.get(path).names.has(engineRules(variant));
     } catch {
         return false;
     }
@@ -73,12 +73,16 @@ function engineStatus(variant = 'standard') {
     };
 }
 
+function engineRules(variant) {
+    return variant === 'bughouse' ? 'bughouse' : fairyVariants[variant];
+}
+
 function search(fen, elo, ms, variant = 'standard', id = primaryEngine(variant)) {
     if (!engineAvailable(variant, id)) throw new GameError('The selected engine is temporarily unavailable.', 503);
     if (busy) throw new GameError('The chess engine is busy. Please try again shortly.', 503);
     busy = true;
     return new Promise((resolve, reject) => {
-        const rules = fairyVariants[variant];
+        const rules = engineRules(variant);
         const engine = spawn(enginePath(variant, id), [], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
         const lines = createInterface({ input: engine.stdout });
         let completed = false;
@@ -249,4 +253,8 @@ function analyzePosition(fen, variant = 'standard', duck) {
     return analyzeChess(chess, variant);
 }
 
-export { engineAvailable, engineStatus, botGame, playEngineTurn, analyzeGame, analyzePosition, fairPlayProbe };
+function bughouseMove(fen, elo) {
+    return busy ? null : search(fen, elo, 180, 'bughouse').then(result => result.move);
+}
+
+export { engineAvailable, engineStatus, botGame, playEngineTurn, analyzeGame, analyzePosition, fairPlayProbe, bughouseMove };

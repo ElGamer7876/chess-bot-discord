@@ -15,7 +15,7 @@ const { leaseDailyNotices, finishDailyNotice } = require('./daily-notices.cjs');
 const { reportFairPlay, scanFairPlayGame, fairPlayReview } = require('./fair-play.mjs');
 const { liveGames } = require('./tv.cjs');
 const { createOpenChallenge, openChallenge, changeOpenChallenge, listedChallenges } = require('./open-challenges.cjs');
-const { createFourPlayer, fourPlayerRoom, listFourPlayer, matchFourPlayer } = require('./four-player.cjs');
+const { createFourPlayer, fourPlayerRoom, listFourPlayer, matchFourPlayer, playBughouseEngineTurn } = require('./four-player.cjs');
 const { renderBoardImage } = require('./board-image.cjs');
 
 const app = express();
@@ -450,6 +450,7 @@ if (require.main === module) {
     };
     const engineTick = async () => {
         await playEngineTurn().catch(error => console.error('Engine turn:', error.message));
+        await playBughouseEngineTurn().catch(error => console.error('Bughouse engine turn:', error.message));
         setTimeout(engineTick, 400).unref();
     };
     const fairPlayTick = async () => {

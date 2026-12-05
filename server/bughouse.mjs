@@ -52,6 +52,12 @@ function resignBughouse(state, seat, now) {
     else finishBughouse(state, now, 1 - team(seat), 'resignation');
 }
 
+function bughouseEngineTurns(state) {
+    return state.boards.map(({ fen, turnAt }, board) => ({
+        board, fen, turnAt, uid: state.seats[boardSeats[board][fen.split(' ')[1] === 'w' ? 0 : 1]],
+    })).filter(turn => state.engine.uids.includes(turn.uid)).sort((a, b) => a.turnAt - b.turnAt);
+}
+
 function isBughouseMate(position) {
     if (!position.isCheckmate()) return false;
     const withReserve = position.clone();
@@ -124,4 +130,4 @@ function bughouseView(state, viewer, now) {
     return { boards, clocks };
 }
 
-export { startBughouse, expireBughouse, resignBughouse, makeBughouseMove, bughouseView };
+export { startBughouse, expireBughouse, resignBughouse, makeBughouseMove, bughouseView, bughouseEngineTurns };
