@@ -1431,7 +1431,8 @@ function applyRoute() {
     byId('position-review').hidden = !reviewPage;
     tv?.setActive(tvPage);
     playModes?.onRoute({ lobby: !byId('home').hidden, gameId, puzzles: puzzlePage });
-    if (!embedded) byId('top-login').href = '/auth/login?next=' + encodeURIComponent(location.pathname);
+    if (!embedded) byId('top-login').href = '/auth/login?next=' + encodeURIComponent(location.pathname +
+        (fourPlayerPage && location.hash === '#chaturaji' ? location.hash : ''));
     if (statusPage) {
         updateStatus();
         routeTimers.push(setInterval(updateStatus, 5000));
