@@ -6,6 +6,28 @@ const diagonal = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
 const knight = [[1, 2], [2, 1], [2, -1], [1, -2], [-1, -2], [-2, -1], [-2, 1], [-1, 2]];
 const values = { p: 1, n: 3, k: 3, b: 5, r: 5 };
 
+function newPosition() {
+    const board = Array(64).fill(null);
+    for (let color = 0; color < 4; color++) {
+        for (let file = 0; file < 4; file++) {
+            for (let rank = 0; rank < 2; rank++) {
+                const [x, y] = [[file, rank], [rank, 7 - file], [7 - file, 7 - rank], [7 - rank, file]][color];
+                board[y * 8 + x] = { color, role: rank ? 'p' : 'rnbk'[file] };
+            }
+        }
+    }
+    return { board, turn: 0, eliminated: [], points: [0, 0, 0, 0] };
+}
+
+function squareName(index) {
+    return 'abcdefgh'[index % 8] + (Math.floor(index / 8) + 1);
+}
+
+function parseSquare(square) {
+    return typeof square === 'string' && /^[a-h][1-8]$/.test(square) ?
+        (Number(square[1]) - 1) * 8 + 'abcdefgh'.indexOf(square[0]) : -1;
+}
+
 function destination(from, dx, dy) {
     const x = from % 8 + dx;
     const y = Math.floor(from / 8) + dy;
@@ -54,6 +76,24 @@ function attackedKings(position, color) {
     return threatened.size;
 }
 
+function advance(position, color) {
+    if (position.eliminated.length >= 3) return { ...position, finished: true };
+    for (let step = 1; step <= 4; step++) {
+        const seat = (color + step) % 4;
+        if (position.eliminated.includes(seat)) continue;
+        const candidate = { ...position, turn: seat };
+        if (legalMoves(candidate).length) return candidate;
+    }
+    return { ...position, finished: true };
+}
+
+function forfeit(position, color) {
+    if (position.eliminated.includes(color)) throw new Error('This player is already eliminated.');
+    const board = position.board.map(piece => piece?.color === color ? { ...piece, dead: true } : piece);
+    const next = { ...position, board, eliminated: [...position.eliminated, color] };
+    return color === position.turn || next.eliminated.length >= 3 ? advance(next, color) : next;
+}
+
 function applyMove(position, requested) {
     const move = legalMoves(position, requested.from).find(candidate => candidate.to === requested.to);
     if (!move) throw new Error('Illegal Chaturaji move.');
@@ -76,12 +116,8 @@ function applyMove(position, requested) {
     const next = { ...position, board, eliminated, points };
     const checks = attackedKings(next, piece.color);
     if (checks >= 2) points[piece.color] += checks === 2 ? 1 : 5;
-    for (let step = 1; step <= 4; step++) {
-        const seat = (piece.color + step) % 4;
-        if (!eliminated.includes(seat)) { next.turn = seat; break; }
-    }
-    return next;
+    return advance(next, piece.color);
 }
 
-module.exports = { destination, legalMoves, attackedKings, applyMove };
+module.exports = { newPosition, squareName, parseSquare, destination, legalMoves, attackedKings, applyMove, forfeit };
 
