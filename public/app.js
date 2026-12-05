@@ -1536,9 +1536,9 @@ async function initialize() {
         if (game) showGame(game);
     });
     void loadChessground();
-    import('/four-player.js?v=8').then(({ createFourPlayer }) => {
+    import('/four-player.js?v=9').then(({ createFourPlayer }) => {
         fourPlayer = createFourPlayer({ api, navigate, signedIn: () => !!profile, embedded, boardLibrary: () => boardLibrary,
-            renderSquares: board, promotionMove, sounds });
+            renderSquares: board, promotionMove, sounds: () => sounds });
         const current = fourPlayerPath.exec(location.pathname);
         fourPlayer.onRoute(!!current, current?.[1]);
     }).catch(() => { byId('four-player-error').textContent = 'The four-player board could not load. Reload and try again.'; });
@@ -1550,10 +1550,10 @@ async function initialize() {
         tv = createTv({ api, clock, boardLibrary: () => boardLibrary, renderSquares: board, internalPath, controlLabel, showPlayerName });
         tv.setActive(tvPath.test(location.pathname));
     }).catch(() => { byId('tv-status').textContent = 'Chess TV could not load. Reload and try again.'; });
-    import('/play-modes.js?v=10').then(({ createPlayModes }) => {
+    import('/play-modes.js?v=11').then(({ createPlayModes }) => {
         playModes = createPlayModes({
             api, navigate, signedIn: () => !!profile, gameState: () => ({ game, reviewPly }),
-            boardLibrary: () => boardLibrary, renderSquares: board, promotionMove,
+            boardLibrary: () => boardLibrary, renderSquares: board, promotionMove, sounds: () => sounds,
         });
         applyRoute();
         if (game) showGame(game);

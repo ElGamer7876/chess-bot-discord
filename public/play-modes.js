@@ -2,7 +2,7 @@ import { variantName } from '/variants.mjs?v=3';
 
 const byId = id => document.getElementById(id);
 
-export function createPlayModes({ api, navigate, signedIn, gameState, boardLibrary, renderSquares, promotionMove }) {
+export function createPlayModes({ api, navigate, signedIn, gameState, boardLibrary, renderSquares, promotionMove, sounds }) {
     const tiles = [...document.querySelectorAll('[data-pace]:not([data-pace=custom])')];
     let inLobby = false;
     let queueBusy = false;
@@ -294,6 +294,8 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
         const message = byId('puzzle-feedback');
         try {
             puzzle = await api('/api/puzzles/' + puzzle.id + '/move', { move });
+            if (puzzle.solved) sounds()?.play('end', 'win');
+            else if (puzzle.correct) sounds()?.play('move');
             message.textContent = puzzle.solved ? 'Solved.' : puzzle.correct ? 'Correct. Find the next move.' : 'Try a different move.';
             byId('puzzle-move').value = '';
         } catch (error) {
