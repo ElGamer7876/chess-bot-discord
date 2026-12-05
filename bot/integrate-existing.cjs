@@ -48,6 +48,8 @@ function integrate(source) {
 
 function localize(source) {
     source = source.replace('^chess:(accept|decline):[1-9][0-9]*$', '^chess:(?:(accept|decline):[1-9][0-9]*|invite_(?:accept|cancel):[a-f0-9]{32})$');
+    source = source.replace(/i\.isButton\(\) && \/\^chess:[^\/\r\n]+\/\.test\(i\.customId\)/,
+        'i.isButton() && /^chess:(?:(?:accept|decline|play_move):[1-9][0-9]*|(?:invite_accept|invite_cancel|room_join|room_move):[a-f0-9]{32})$/.test(i.customId)');
     const replacements = [
         [".setName('ayuda')", ".setName('help')"],
         [".setActivity('/ayuda'", ".setActivity('/help'"],

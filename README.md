@@ -43,6 +43,8 @@ Select **Bughouse** in 4 Player Chess to play on two boards. Captures supply you
 
 **Play against Stockfish** and `/chess bot` accept a two-player variant. Standard and Chess960 use Stockfish 19. Other variants use [Fairy-Stockfish](https://github.com/fairy-stockfish/Fairy-Stockfish) when the installed build advertises the corresponding UCI ruleset. Set `CHESS_FAIRY_ENGINE_PATH` to the Fairy-Stockfish executable. In matched rated games the engine enters with the player's current rating for that variant and clock category. A user-selected rating or range keeps the game casual. The submitted ratings in custom matches are strength targets and are bounded by the engine's advertised capabilities.
 
+In Discord, position and move commands include an image of the board with the latest move highlighted. Use **Play move** beneath the image to enter a move without leaving Discord. Bughouse shows both boards and accepts a reserve drop such as `N@f3`.
+
 Set a unique username in Settings or with `/chess username` before playing. You can look up players by `@username`. Your account UID stays the same. In **Analysis**, play from the starting board or import a PGN or FEN, then play or type alternative moves and download the resulting PGN. The move tree stays in your browser. When you ask Stockfish 19 to evaluate a standard position, only the selected position is sent to the server.
 
 Find players by display name, `@username`, or UID under **Friends** or with `/chess friends search`. The recipient accepts the request in either client. Challenge a friend from their profile or enter an exact `@username` or UID in the lobby.

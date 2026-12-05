@@ -1,5 +1,6 @@
 const {
-    ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, SlashCommandBuilder,
+    ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, MessageFlags, ModalBuilder,
+    SlashCommandBuilder, TextInputBuilder, TextInputStyle,
 } = require('discord.js');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
@@ -148,6 +149,8 @@ function renderFourRoom(room) {
     const buttons = new ActionRowBuilder().addComponents(link);
     if (room.status === 'waiting' && !room.quick) buttons.addComponents(new ButtonBuilder().setLabel('Join game')
         .setStyle(ButtonStyle.Success).setCustomId('chess:room_join:' + room.code));
+    if (room.status === 'active') buttons.addComponents(new ButtonBuilder().setLabel('Play move')
+        .setStyle(ButtonStyle.Primary).setCustomId('chess:room_move:' + room.code));
     const status = room.status === 'active' ? (bughouse ? room.boards.map((board, index) =>
         (index === 0 ? 'A' : 'B') + ' · ' + fourColors[board.turn] + ' to move' + (board.check ? ' (check)' : '')).join(' | ') :
         fourColors[room.turn] + ' to move' + (room.checked === room.turn ? ' · In check' : '')) :
@@ -170,20 +173,8 @@ function renderFourRoom(room) {
         (room.rated ? 'Rated' : 'Casual') + '**', status, ...seats];
     if (room.lastMove) lines.push('Last move: ' + (bughouse ? room.lastMove.san : room.lastMove.from + '–' + room.lastMove.to));
     for (const [index, board] of (room.boards || []).entries()) {
-        lines.push('**Board ' + (index === 0 ? 'A' : 'B') + '**', renderBoard(board.fen),
-            'White reserve: ' + pocketLabel(board.pockets.white) + ' · Black reserve: ' + pocketLabel(board.pockets.black));
-    }
-    if (room.board) {
-        const rows = Array.from({ length: 14 }, (_, row) => {
-            const y = 13 - row;
-            const squares = Array.from({ length: 14 }, (_, x) => {
-                if ((x < 3 || x > 10) && (y < 3 || y > 10)) return '  ';
-                const piece = room.board[y * 14 + x];
-                return piece ? (piece.dead ? 'x' : fourColors[piece.color][0]) + piece.role.toUpperCase() : '· ';
-            });
-            return String(y + 1).padStart(2) + ' ' + squares.join(' ');
-        });
-        lines.push('```', ...rows, '   ' + [...'abcdefghijklmn'].map(file => file + ' ').join(' '), '```');
+        lines.push('Board ' + (index === 0 ? 'A' : 'B') + ' reserves · White: ' + pocketLabel(board.pockets.white) +
+            ' · Black: ' + pocketLabel(board.pockets.black));
     }
     lines.push('Room code: `' + room.code + '`');
     return { content: lines.join('\n'), components: [buttons], allowedMentions: noMentions };
@@ -204,6 +195,19 @@ function renderBoard(fen, duck) {
     return ['```', ...rows, '  a b c d e f g h', '```'].join('\n');
 }
 
+function renderFourBoard(board) {
+    const rows = Array.from({ length: 14 }, (_, row) => {
+        const y = 13 - row;
+        const squares = Array.from({ length: 14 }, (_, x) => {
+            if ((x < 3 || x > 10) && (y < 3 || y > 10)) return '  ';
+            const piece = board[y * 14 + x];
+            return piece ? (piece.dead ? 'x' : fourColors[piece.color][0]) + piece.role.toUpperCase() : '· ';
+        });
+        return String(y + 1).padStart(2) + ' ' + squares.join(' ');
+    });
+    return ['```', ...rows, '   ' + [...'abcdefghijklmn'].map(file => file + ' ').join(' '), '```'].join('\n');
+}
+
 function pocketLabel(pocket) {
     return Object.entries({ pawn: 'P', knight: 'N', bishop: 'B', rook: 'R', queen: 'Q' })
         .filter(([role]) => pocket[role]).map(([role, symbol]) => symbol + '×' + pocket[role]).join(' ') || 'empty';
@@ -213,6 +217,8 @@ function renderGame(game) {
     const link = new ButtonBuilder().setLabel('Open board')
         .setStyle(ButtonStyle.Link).setURL(new URL('/games/' + game.id, site).href);
     const components = [new ActionRowBuilder().addComponents(link)];
+    if (game.status === 'active') components[0].addComponents(new ButtonBuilder().setLabel('Play move')
+        .setStyle(ButtonStyle.Primary).setCustomId('chess:play_move:' + game.id));
     if (game.status === 'pending') {
         components.push(new ActionRowBuilder().addComponents(
             new ButtonBuilder().setCustomId('chess:accept:' + game.id).setLabel('Accept').setStyle(ButtonStyle.Success),
@@ -247,7 +253,6 @@ function renderGame(game) {
             control.days + 'd per move' : control.minutes + '+' + control.increment) + ' · ' + (game.rated ? 'Rated' : 'Casual')] : []),
         playerLine('white', 'White'),
         playerLine('black', 'Black'),
-        renderBoard(game.fen, game.duck),
     ].join('\n');
     return { content, components, allowedMentions: noMentions };
 }
@@ -297,6 +302,68 @@ function setup(secret = configuredSecret()) {
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || 'The API could not complete your request.');
         return result;
+    }
+
+    async function attachBoards(message, boards) {
+        if (!boards.length) return message;
+        try {
+            const files = await Promise.all(boards.map(async ({ title, ...board }, index) => {
+                const response = await fetch(new URL('/api/bot/board-image', site), {
+                    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + secret },
+                    method: 'POST', body: JSON.stringify(board), signal: AbortSignal.timeout(4000),
+                });
+                if (!response.ok || !response.headers.get('content-type')?.startsWith('image/png')) throw new Error('Board image unavailable');
+                return new AttachmentBuilder(Buffer.from(await response.arrayBuffer()), {
+                    name: 'chessboard-' + (index + 1) + '.png', description: title,
+                });
+            }));
+            return { ...message, attachments: [], files };
+        } catch {
+            const lines = boards.map(position => position.fen ? renderBoard(position.fen, position.duck) : renderFourBoard(position.board));
+            return { ...message, attachments: [], content: message.content + '\n' + lines.join('\n') };
+        }
+    }
+
+    const picturedGame = game => attachBoards(renderGame(game), [{
+        title: 'Game #' + game.id + ' chessboard', fen: game.fen, lastMove: game.lastMove, duck: game.duck,
+    }]);
+
+    const picturedRoom = room => attachBoards(renderFourRoom(room), room.boards ?
+        room.boards.map((board, index) => ({ title: 'Bughouse board ' + (index === 0 ? 'A' : 'B'), fen: board.fen, lastMove: board.lastMove })) :
+        room.board ? [{ title: 'Four-player chessboard', board: room.board, lastMove: [room.lastMove?.from, room.lastMove?.to] }] : []);
+
+    async function playFromPicture(interaction, kind, id) {
+        const room = kind === 'room_move';
+        const customId = 'chess:modal:' + interaction.id;
+        const field = new TextInputBuilder().setCustomId('move').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(30)
+            .setLabel('Move').setPlaceholder(room ? 'd2d4, a7a8q or N@f3 in Bughouse' : 'Nf3, e2e4 or e2e4@d5 in Duck Chess');
+        const modal = new ModalBuilder().setCustomId(customId).setTitle('Play a chess move')
+            .addComponents(new ActionRowBuilder().addComponents(field));
+        await interaction.showModal(modal);
+        const submit = await interaction.awaitModalSubmit({
+            filter: candidate => candidate.customId === customId && candidate.user.id === interaction.user.id,
+            time: 120_000,
+        }).catch(() => null);
+        if (!submit) return;
+        await submit.deferReply({ flags: MessageFlags.Ephemeral });
+        try {
+            const move = submit.fields.getTextInputValue('move').trim();
+            const actorData = actor(submit.user);
+            if (!room) {
+                const game = await request('/api/bot/game', { actor: actorData, operation: 'move', id, move, requestId: submit.id });
+                await submit.editReply(await picturedGame(game));
+                return;
+            }
+            const fileMove = /^([a-n](?:1[0-4]|[1-9]))[ -]?([a-n](?:1[0-4]|[1-9]))([qrbn])?$/i.exec(move);
+            const current = await request('/api/bot/four-player/' + id, { actor: actorData, operation: 'position' });
+            if (current.mode !== 'bughouse' && !fileMove) throw new Error('Enter two board squares, for example d2d4.');
+            const payload = current.mode === 'bughouse' ? { move } : { from: fileMove[1].toLowerCase(),
+                to: fileMove[2].toLowerCase(), promotion: fileMove[3]?.toLowerCase() };
+            const updated = await request('/api/bot/four-player/' + id, { actor: actorData, operation: 'move', ...payload });
+            await submit.editReply(await picturedRoom(updated));
+        } catch (error) {
+            await submit.editReply({ content: error.message, allowedMentions: noMentions });
+        }
     }
 
     async function heartbeat(connected) {
@@ -380,8 +447,14 @@ function setup(secret = configuredSecret()) {
             await interaction.reply({ content: 'The website connection has not been configured.', flags: MessageFlags.Ephemeral });
             return;
         }
+        const pictureMove = button && /^chess:(play_move|room_move):([a-f0-9]+)$/.exec(interaction.customId);
+        if (pictureMove) return playFromPicture(interaction, pictureMove[1], pictureMove[2]);
         if (button) await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-        else await interaction.deferReply({ flags: social || ['profile', 'status', 'continue', 'username', 'position'].includes(command) ? MessageFlags.Ephemeral : undefined });
+        else {
+            const privateRoom = group === 'fourplayer' && !(command === 'create' && interaction.options.getBoolean('listed') === true);
+            const privateReply = privateRoom || social || ['profile', 'status', 'continue', 'username', 'position'].includes(command);
+            await interaction.deferReply({ flags: privateReply ? MessageFlags.Ephemeral : undefined });
+        }
         try {
             if (!group && command === 'username') {
                 const account = await request('/api/bot/username', {
@@ -399,7 +472,7 @@ function setup(secret = configuredSecret()) {
                         rated: interaction.options.getBoolean('rated') ?? false,
                         visibility: command === 'create' && interaction.options.getBoolean('listed') ? 'public' : 'private',
                     });
-                    return await interaction.editReply(renderFourRoom(room));
+                    return await interaction.editReply(await picturedRoom(room));
                 }
                 const code = fourRoomCode(joinButton ? interaction.customId.split(':')[2] : interaction.options.getString('room', true));
                 const payload = { actor: player, operation: joinButton ? 'join' : command };
@@ -413,7 +486,7 @@ function setup(secret = configuredSecret()) {
                     to: interaction.options.getString('square', true).trim().toLowerCase(),
                 });
                 const room = await request('/api/bot/four-player/' + code, payload);
-                const message = renderFourRoom(room);
+                const message = await picturedRoom(room);
                 if (joinButton) await interaction.message.edit(message).catch(() => {});
                 return await interaction.editReply(message);
             }
@@ -475,7 +548,7 @@ function setup(secret = configuredSecret()) {
                     minElo: interaction.options.getInteger('minelo') ?? undefined,
                     maxElo: interaction.options.getInteger('maxelo') ?? undefined,
                 });
-                return await interaction.editReply(renderGame(game));
+                return await interaction.editReply(await picturedGame(game));
             }
             const [, action, buttonId] = button ? interaction.customId.split(':') : [];
             const payload = {
@@ -503,7 +576,7 @@ function setup(secret = configuredSecret()) {
             }
             if (command === 'move') payload.move = interaction.options.getString('move', true);
             const game = await request('/api/bot/game', payload);
-            const message = renderGame(game);
+            const message = await picturedGame(game);
             if (target) {
                 message.content = '<@' + target.id + '>\n' + message.content;
                 message.allowedMentions = { ...noMentions, users: [target.id] };

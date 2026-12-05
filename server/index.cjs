@@ -16,6 +16,7 @@ const { reportFairPlay, scanFairPlayGame, fairPlayReview } = require('./fair-pla
 const { liveGames } = require('./tv.cjs');
 const { createOpenChallenge, openChallenge, changeOpenChallenge, listedChallenges } = require('./open-challenges.cjs');
 const { createFourPlayer, fourPlayerRoom, listFourPlayer, matchFourPlayer } = require('./four-player.cjs');
+const { renderBoardImage } = require('./board-image.cjs');
 
 const app = express();
 const root = join(__dirname, '..', 'public');
@@ -334,6 +335,10 @@ app.use('/api/bot', (req, res, next) => {
     }
     next();
 });
+app.post('/api/bot/board-image', asyncRoute(async (req, res) => {
+    const png = await renderBoardImage(req.body);
+    res.set('Cache-Control', 'no-store').type('png').send(png);
+}));
 app.post('/api/bot/profile', asyncRoute(async (req, res) => {
     const profile = await player(db, req.body?.actor);
     res.json({ ...profile, ratings: await ratings(profile.uid) });
