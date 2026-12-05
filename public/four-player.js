@@ -63,6 +63,7 @@ export function createFourPlayer({ api, navigate, signedIn, embedded, boardLibra
     cells.length = 0;
     focused = null;
     board.dataset.size = size;
+    board.classList.toggle('cg-wrap', size === 8);
     for (let y = size - 1; y >= 0; y--) {
         for (let x = 0; x < size; x++) {
             const voidSquare = size === 14 && (x < 3 || x > 10) && (y < 3 || y > 10);
@@ -206,7 +207,25 @@ export function createFourPlayer({ api, navigate, signedIn, embedded, boardLibra
                 node.setAttribute('aria-pressed', String(selected === square));
                 node.setAttribute('aria-label', square + (piece ?
                     ', ' + colors[piece.color] + ' ' + roles[piece.role][1] + (piece.dead ? ', eliminated' : '') : ''));
-                node.textContent = piece ? roles[piece.role][0] : '';
+                if (boardSize !== 8) {
+                    node.textContent = piece ? roles[piece.role][0] : '';
+                    continue;
+                }
+                node.replaceChildren();
+                if (piece) {
+                    const sprite = document.createElement('piece');
+                    sprite.className = roles[piece.role][1] + ' white';
+                    sprite.setAttribute('aria-hidden', 'true');
+                    node.append(sprite);
+                }
+                for (const [edge, label] of [['rank', x === 7 ? square[1] : ''], ['file', y === 0 ? square[0] : '']]) {
+                    if (!label) continue;
+                    const coordinate = document.createElement('span');
+                    coordinate.className = 'coord coord-' + edge;
+                    coordinate.setAttribute('aria-hidden', 'true');
+                    coordinate.textContent = label;
+                    node.append(coordinate);
+                }
             }
         }
         if (moves !== state.ply) {
