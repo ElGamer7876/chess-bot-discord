@@ -533,8 +533,12 @@ function setup(secret = configuredSecret()) {
             }
             if (command === 'continue') {
                 const games = await request('/api/bot/continue', { actor: actor(interaction.user) });
-                const lines = games.slice(0, 8).map(game => '[#' + game.id + '](' + new URL('/games/' + game.id, site).href + ') · ' +
-                    safeName(game.white) + ' vs. ' + safeName(game.black) + ' · ' + (game.status === 'active' ? 'In progress' : 'Challenge'));
+                const names = { teams: 'Teams', ffa: 'Free-for-All', bughouse: 'Bughouse' };
+                const lines = games.slice(0, 8).map(game => game.fourPlayer ?
+                    '[' + (names[game.mode] || 'Four-player') + '](' + new URL('/four-player/' + game.code, site).href + ') · ' +
+                        game.control + ' · ' + (game.status === 'active' ? 'In progress' : 'Waiting') :
+                    '[#' + game.id + '](' + new URL('/games/' + game.id, site).href + ') · ' +
+                        safeName(game.white) + ' vs. ' + safeName(game.black) + ' · ' + (game.status === 'active' ? 'In progress' : 'Challenge'));
                 if (games.length > 8) lines.push('[All games](' + new URL('/#my-games', site).href + ')');
                 return await interaction.editReply({ content: lines.join('\n') || 'You have no games or challenges to continue.', allowedMentions: noMentions });
             }

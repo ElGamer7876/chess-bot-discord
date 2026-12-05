@@ -377,7 +377,9 @@ app.post('/api/bot/engine', asyncRoute(async (req, res) => {
 }));
 app.post('/api/bot/continue', asyncRoute(async (req, res) => {
     const profile = await player(db, req.body?.actor);
-    res.json((await recentGames(profile.uid)).filter(game => game.status === 'active' || game.status === 'pending'));
+    const [games, rooms] = await Promise.all([recentGames(profile.uid), recentFourPlayer(profile.uid)]);
+    res.json([...games.filter(game => game.status === 'active' || game.status === 'pending'),
+        ...rooms.filter(room => room.status === 'active' || room.status === 'waiting').map(room => ({ ...room, fourPlayer: true }))]);
 }));
 app.post('/api/bot/notifications', asyncRoute(async (_req, res) => res.json(await leaseDiscordNotices())));
 app.post('/api/bot/notifications/finish', asyncRoute(async (req, res) => {
