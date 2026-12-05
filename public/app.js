@@ -9,7 +9,9 @@ const pieces = { k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 
 const startFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const gamePath = /^\/(?:games|partidas)\/([1-9]\d*)\/?$/;
 const statusPath = /^\/status\/?$/;
-const playerPath = /^\/players\/([1-9]\d*)\/?$/;
+const playerPath = /^\/(?:players\/([1-9]\d*)|(@[a-z0-9_]{3,24}))\/?$/i;
+const profileRoute = () => playerPath.exec(location.pathname)?.slice(1).find(Boolean);
+const playerLink = ({ username, uid }) => username ? '/@' + username : '/players/' + uid;
 const settingsPath = /^\/settings\/?$/;
 const friendsPath = /^\/friends\/?$/;
 const puzzlePath = /^\/puzzles\/?$/;
@@ -878,7 +880,7 @@ function peopleList(container, people, emptyText) {
         const name = document.createElement('a');
         const info = document.createElement('small');
         name.textContent = person.name;
-        name.href = internalPath('/players/' + person.uid);
+        name.href = internalPath(playerLink(person));
         info.textContent = (person.username ? '@' + person.username + ' · ' : '') +
             'UID ' + person.uid + (person.relationship ? ' · ' + relationshipLabels[person.relationship] : '');
         identity.append(name, info);
@@ -1103,7 +1105,7 @@ function setupSettings() {
 
 let playerRequest = 0;
 
-function showProfileFriendship(uid, friendship) {
+function showProfileFriendship(identifier, uid, friendship) {
     const container = byId('profile-friendship');
     const feedback = byId('profile-friendship-error');
     const choices = friendshipActions[friendship?.relationship] ?? (friendship?.canRequest ? [['Add friend', 'request']] : []);
@@ -1120,11 +1122,11 @@ function showProfileFriendship(uid, friendship) {
             feedback.textContent = '';
             try {
                 await api('/api/friends/' + uid, { operation });
-                if (playerPath.exec(location.pathname)?.[1] === uid) await displayProfile(uid);
+                if (profileRoute() === identifier) await displayProfile(identifier);
                 await updateFriends().catch(() => {});
                 if (friendsSearch) await searchFriends(friendsSearch).catch(() => {});
             } catch (error) {
-                if (playerPath.exec(location.pathname)?.[1] === uid) feedback.textContent = error.message;
+                if (profileRoute() === identifier) feedback.textContent = error.message;
             } finally {
                 socialBusy = button.disabled = false;
             }
@@ -1156,7 +1158,7 @@ function showSharedGames(record) {
     displayRecent(byId('head-to-head-games'), record.games, 'No games to show.');
 }
 
-async function displayProfile(uid) {
+async function displayProfile(identifier) {
     const request = ++playerRequest;
     const note = byId('profile-message');
     const record = byId('profile-record');
@@ -1175,7 +1177,7 @@ async function displayProfile(uid) {
     byId('profile-friendship').hidden = true;
     byId('profile-friendship-error').textContent = '';
     try {
-        const data = await api('/api/players/' + uid);
+        const data = await api('/api/players/' + identifier);
         if (request !== playerRequest) return;
         byId('profile-name').textContent = data.name;
         byId('profile-uid').textContent = (data.username ? '@' + data.username + ' · ' : '') + 'UID ' + data.uid;
@@ -1198,7 +1200,7 @@ async function displayProfile(uid) {
         profileRatings = data;
         showProfileRatings();
         showSharedGames(data.headToHead);
-        showProfileFriendship(uid, data.friendship);
+        showProfileFriendship(identifier, data.uid, data.friendship);
         displayRecent(byId('profile-games'), data.games, 'No games to show.');
     } catch (error) {
         if (request === playerRequest) note.textContent = error.message;
@@ -1206,7 +1208,7 @@ async function displayProfile(uid) {
 }
 
 function enableSocial() {
-    byId('friends-search-panel').hidden = byId('friends-list-panel').hidden = byId('ratings-panel').hidden = false;
+    byId('friends-list-panel').hidden = byId('ratings-panel').hidden = false;
     const showFriends = () => updateFriends().catch(error => { byId('friends-error').textContent = error.message; });
     showFriends();
     const refreshFriendCount = () => updateFriendCount().catch(() => {});
@@ -1214,22 +1216,33 @@ function enableSocial() {
     updateRatings();
     setInterval(() => { if (!socialBusy && !document.hidden && !byId('friends-panel').hidden) showFriends(); }, 10000);
     setInterval(() => { if (!socialBusy && !document.hidden) refreshFriendCount(); }, 15000);
+}
+
+function setupPlayerSearch() {
     const input = byId('player-query');
+    const status = byId('friends-search-status');
     input.addEventListener('input', () => {
         clearTimeout(friendsSearchTimer);
         ++friendsSearchVersion;
         friendsSearch = '';
-        byId('friends-search-status').textContent = '';
+        status.textContent = '';
         byId('search-results').hidden = true;
         const query = input.value.trim();
         const valid = query.startsWith('@') ? /^@[a-z0-9_]{2,24}$/i.test(query) : query.length >= 2 || /^\d$/.test(query);
-        if (valid) friendsSearchTimer = setTimeout(() => { void searchFriends(query); }, 270);
+        if (profile && valid) friendsSearchTimer = setTimeout(() => { void searchFriends(query); }, 270);
     });
     byId('player-search').addEventListener('submit', event => {
         event.preventDefault();
         clearTimeout(friendsSearchTimer);
         byId('friends-error').textContent = '';
-        void searchFriends(input.value.trim());
+        const query = input.value.trim();
+        if (profile) {
+            void searchFriends(query);
+        } else if (/^@?(?=[a-z0-9_]*[a-z])[a-z0-9_]{3,24}$/i.test(query)) {
+            navigate('/@' + query.replace(/^@/, ''));
+        } else {
+            status.textContent = 'Enter the player’s username, for example @Knight42.';
+        }
     });
 }
 
@@ -1399,7 +1412,7 @@ function applyRoute() {
     routeTimers = [];
     const statusPage = statusPath.test(location.pathname);
     const nextGame = gamePath.exec(location.pathname)?.[1];
-    const viewPlayer = playerPath.exec(location.pathname)?.[1];
+    const viewPlayer = profileRoute();
     const settingsPage = settingsPath.test(location.pathname);
     const friendsPage = friendsPath.test(location.pathname) || location.pathname === '/' && location.hash === '#friends-panel';
     const puzzlePage = puzzlePath.test(location.pathname);
@@ -1423,6 +1436,7 @@ function applyRoute() {
     byId('home').hidden = !!(statusPage || gameId || viewPlayer || settingsPage || friendsPage || puzzlePage || tvPage || leaderboardPage || reviewPage || invitationCode || fourPlayerPage);
     byId('friends-panel').hidden = !friendsPage;
     byId('friends-signin').hidden = !!profile || embedded;
+    byId('player-query').placeholder = profile ? '@username, name or UID' : '@username';
     byId('four-player').hidden = !fourPlayerPage;
     fourPlayer?.onRoute(!!fourPlayerPage, fourPlayerPage?.[1]);
     byId('open-invitation').hidden = !invitationCode;
@@ -1471,7 +1485,11 @@ function applyRoute() {
 
 function updateIdentity() {
     byId('username-required').hidden = !profile || !!profile.username || settingsPath.test(location.pathname);
-    if (profile) byId('profile').textContent = profile.username ? '@' + profile.username : profile.name + ' · UID ' + profile.uid;
+    if (profile) {
+        const link = byId('profile');
+        link.textContent = profile.username ? '@' + profile.username : profile.name + ' · UID ' + profile.uid;
+        link.href = internalPath(playerLink(profile));
+    }
 }
 
 function navigate(path) {
@@ -1485,6 +1503,7 @@ function navigate(path) {
 }
 
 async function initialize() {
+    setupPlayerSearch();
     document.documentElement.dataset.boardFallback = '';
     board(byId('preview-board'), startFen, false);
     lobbyViews();
@@ -1652,7 +1671,6 @@ async function initialize() {
         profile = embedded ? await activityProfile() : await api('/api/me');
         byId('settings-username').value = profile.username || '';
         byId('login').hidden = byId('top-login').hidden = byId('activity-login').hidden = true;
-        byId('profile').href = internalPath('/players/' + profile.uid);
         byId('profile').hidden = byId('settings-link').hidden = false;
         allowChallenges();
         enableSocial();
@@ -1680,4 +1698,3 @@ async function initialize() {
 }
 
 initialize();
-

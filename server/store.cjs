@@ -360,7 +360,10 @@ async function updateSettings(uid, input) {
 }
 
 async function publicProfile(id, viewer) {
-    const uid = validId(id, 'a UID');
+    const byUsername = typeof id === 'string' && id.startsWith('@');
+    const key = byUsername ? id.slice(1) : validId(id, 'a UID');
+    if (byUsername && !usernamePattern.test(key)) throw new GameError('Player not found.', 404);
+    const match = byUsername ? 'lower(p.username) = lower($1)' : 'p.uid = $1';
     const { rows } = await db.query(`SELECT p.uid, p.name, p.bio, p.username, p.preferences->>'visibility' AS visibility,
         p.preferences->>'friendRequests' IS DISTINCT FROM 'false' AS accepts_requests,
         p.preferences->>'incomingChallenges' IS DISTINCT FROM 'nobody' AS accepts_challenges,
@@ -368,9 +371,10 @@ async function publicProfile(id, viewer) {
              WHEN f.requested_by IS NOT NULL THEN 'incoming' END AS relationship
         FROM players p
         LEFT JOIN friendships f ON $2::bigint IS NOT NULL AND f.first_uid = LEAST(p.uid, $2) AND f.second_uid = GREATEST(p.uid, $2)
-        WHERE p.uid = $1 AND p.discord_id NOT LIKE 'deleted:%' AND p.discord_id NOT LIKE 'engine:%'`, [uid, viewer ?? null]);
+        WHERE ${match} AND p.discord_id NOT LIKE 'deleted:%' AND p.discord_id NOT LIKE 'engine:%'`, [key, viewer ?? null]);
     const account = rows[0];
     if (!account) throw new GameError('Player not found.', 404);
+    const uid = account.uid;
     if (account.visibility === 'private' && viewer !== uid) throw new GameError('This player’s profile is private.', 403);
     const [scores, games, totals, headToHead, variantScores, fourScores] = await Promise.all([
         ratings(uid), recentGames(uid, viewer !== uid),
@@ -531,4 +535,3 @@ async function removeProfile(identity) {
 module.exports = { db, initialize, player, readGame, changeGame, recentGames, ratings, leaderboard, expireGames,
     transaction, validId, createGame, getLocked, saveGame, accountSettings, updateSettings, publicProfile, setUsername,
     friends, pendingFriends, findPlayers, changeFriend, removeProfile };
-

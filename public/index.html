@@ -9,7 +9,7 @@
     <script src="/theme.js?v=3"></script>
     <link rel="stylesheet" href="/styles.css?v=25">
     <link rel="stylesheet" href="/generated/board.css">
-    <script type="module" src="/app.js?v=57"></script>
+    <script type="module" src="/app.js?v=58"></script>
 </head>
 <body>
     <header class="top" id="top">
@@ -17,7 +17,7 @@
             <a class="wordmark" href="/">Play</a>
             <div class="nav-pages">
                 <a href="/#my-games" id="games-link">My games</a>
-                <a href="/friends" id="friends-link">Friends <span id="friends-badge" hidden></span></a>
+                <a href="/friends" id="friends-link">Find players <span id="friends-badge" hidden></span></a>
                 <a href="/puzzles">Puzzles</a>
                 <a href="/four-player">4 Player</a>
                 <a href="/review">Analysis</a>
@@ -248,19 +248,19 @@
         </section>
         <section class="friends-page" id="friends-panel" aria-labelledby="friends-heading" hidden>
             <section class="panel">
-                <h1 id="friends-heading">Friends</h1>
-                <p id="friends-signin" hidden><a href="/auth/login?next=%2Ffriends">Sign in with Discord</a> to find players and manage requests.</p>
-                <div id="friends-search-panel" hidden>
+                <h1 id="friends-heading">Find a player</h1>
+                <div>
                     <form id="player-search" role="search" aria-label="Find players">
-                        <label for="player-query">Name, @username or UID</label>
+                        <label for="player-query">Player search</label>
                         <div class="form-row">
-                            <input id="player-query" type="search" maxlength="100" required>
+                            <input id="player-query" type="search" maxlength="100" placeholder="@username" autocapitalize="none" spellcheck="false" required>
                             <button type="submit" class="icon-action"><svg class="action-icon" aria-hidden="true"><use href="/assets/actions.svg#search"/></svg>Search</button>
                         </div>
                     </form>
                     <p id="friends-search-status" role="status"></p>
                     <div id="search-results" hidden><h3>Search results</h3><ul class="people" id="found-players"></ul></div>
                 </div>
+                <p id="friends-signin" hidden><a href="/auth/login?next=%2Ffriends">Sign in with Discord</a> to search by name or UID and add friends.</p>
                 <p class="error" id="friends-error" role="status"></p>
             </section>
             <section class="panel" id="friends-list-panel" hidden>
@@ -865,4 +865,3 @@
     </footer>
 </body>
 </html>
-

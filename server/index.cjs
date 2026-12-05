@@ -172,7 +172,7 @@ app.get('/auth/callback', asyncRoute(async (req, res) => {
 function safeReturn(path) {
     if (['/privacy', '/settings', '/friends', '/puzzles', '/tv', '/leaderboard', '/review', '/four-player', '/four-player#chaturaji'].includes(path)) return path;
     return typeof path === 'string' && (/^\/(?:games|partidas|players)\/[1-9][0-9]{0,18}$/.test(path) ||
-        /^\/(?:challenge|four-player)\/[a-f0-9]{32}$/.test(path)) ? path : '/';
+        /^\/@[a-z0-9_]{3,24}\/?$/i.test(path) || /^\/(?:challenge|four-player)\/[a-f0-9]{32}$/.test(path)) ? path : '/';
 }
 
 app.get('/api/config', (_req, res) => res.json({ clientId }));
@@ -470,7 +470,7 @@ app.get('/api/status', asyncRoute(async (_req, res) => {
     res.json({ api: 'operational', database, bot, observedAt, checkedAt: new Date().toISOString() });
 }));
 
-app.get(['/games/:id', '/partidas/:id', '/settings', '/friends', '/players/:uid', '/puzzles', '/tv', '/leaderboard', '/review', '/challenge/:code'], (_req, res) => res.sendFile(join(root, 'index.html')));
+app.get(['/games/:id', '/partidas/:id', '/settings', '/friends', '/players/:uid', '/@:username', '/puzzles', '/tv', '/leaderboard', '/review', '/challenge/:code'], (_req, res) => res.sendFile(join(root, 'index.html')));
 app.get('/status', (_req, res) => res.sendFile(join(root, 'index.html')));
 app.get(['/four-player', '/four-player/:code'], (_req, res) => res.sendFile(join(root, 'index.html')));
 app.get(['/terms', '/terminos'], (_req, res) => res.sendFile(join(root, 'terminos.html')));
@@ -507,4 +507,3 @@ if (require.main === module) {
 }
 
 module.exports = app;
-
