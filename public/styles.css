@@ -142,6 +142,21 @@ button,.primary{background:var(--accent);color:var(--button-ink);padding:.55rem 
 button:disabled{opacity:.55;cursor:default}
 .board{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));aspect-ratio:1;width:100%;border:4px solid var(--board-frame);border-radius:4px;overflow:hidden}
 .board-pair{width:100%;aspect-ratio:1}
+.duck-placement-board{position:relative}
+.duck-placement-layer{position:absolute;inset:0;z-index:12;cursor:crosshair;touch-action:none;user-select:none}
+:root[data-board-theme=green] .duck-placement-layer,:root[data-board-fallback] .duck-placement-layer{inset:4px}
+.duck-placement-layer :is(.duck-placement-piece,.duck-placement-square){
+    position:absolute;left:calc(var(--duck-column) * 12.5%);top:calc(var(--duck-row) * 12.5%);
+    width:12.5%;height:12.5%;
+}
+.duck-placement-square{display:grid;place-items:center;pointer-events:none}
+.duck-placement-square::before{content:"";width:25%;aspect-ratio:1;border-radius:50%;background:#18443197;box-shadow:0 0 0 1px #f7e9bc8c}
+.duck-placement-piece{display:grid;place-items:center;position:relative;z-index:1;cursor:grab;touch-action:none;user-select:none;
+    font:normal clamp(1.7rem,5vw,3.8rem)/1 'Segoe UI Emoji','Apple Color Emoji',sans-serif}
+.duck-placement-piece[data-dragging]{z-index:30;cursor:grabbing}
+.duck-placement-tray{display:inline-grid;place-items:center;min-width:3rem;min-height:3rem;border-radius:7px;background:var(--bg);
+    border:1px solid var(--border);margin-block:.3rem .65rem}
+.duck-placement-tray .duck-placement-piece{font-size:2rem}
 .lichess-board{width:100%;aspect-ratio:1;position:relative}
 .lichess-board cg-board{
     border-radius:4px;

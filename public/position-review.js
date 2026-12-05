@@ -1,4 +1,5 @@
 import { variants } from '/variants.mjs?v=3';
+import { createDuckPlacement } from '/duck-board.js?v=1';
 
 const byId = id => document.getElementById(id);
 
@@ -10,7 +11,14 @@ export function createPositionReview({ boardLibrary, renderSquares, promotionMov
     let version = 0;
     let selected;
     let promotion;
+    let duckMove;
     let flipped = false;
+    const orientation = () => flipped ? 'black' : 'white';
+    const renderDuckPlacement = createDuckPlacement(byId('imported-board-view'), byId('import-duck-tray'), placeDuck);
+
+    function placeDuck(square) {
+        if (duckMove?.placements.includes(square)) tryMove(duckMove.notation + '@' + square);
+    }
 
     function label(position, move) {
         return position.moveNumber + (position.turn === 'white' ? '. ' : '… ') + move.san;
@@ -18,17 +26,19 @@ export function createPositionReview({ boardLibrary, renderSquares, promotionMov
 
     function boardConfig(current) {
         const variant = Object.keys(variants).find(key => variants[key].rules === current.rules);
-        return boardLibrary().boardSettings(current.fen, !promotion && current.rules !== 'duck', variant, current.duck);
+        return boardLibrary().boardSettings(current.fen, !promotion && !duckMove, variant, current.duck);
     }
 
     function renderFallback(current, config) {
         const fallback = byId('imported-fallback');
-        renderSquares(fallback, current.fen, true, { color: 'white', flipped, selected, select: selectSquare, duck: current.duck });
+        renderSquares(fallback, duckMove?.fen ?? current.fen, true,
+            { color: 'white', flipped, selected, select: selectSquare, duck: duckMove ? null : current.duck });
         const legal = config.movable.dests.get(selected) || [];
         for (const button of fallback.children) button.toggleAttribute('data-legal', legal.includes(button.dataset.square));
     }
 
     function selectSquare(square) {
+        if (duckMove) return placeDuck(square);
         const current = line[ply];
         const config = boardConfig(current);
         const dests = config.movable.dests;
@@ -41,7 +51,23 @@ export function createPositionReview({ boardLibrary, renderSquares, promotionMov
     function tryMove(notation) {
         const feedback = byId('import-move-feedback');
         try {
-            const child = boardLibrary().playReviewMove(line[ply], notation);
+            const current = line[ply];
+            const library = boardLibrary();
+            notation = notation.trim();
+            if (current.rules === 'duck' && !notation.includes('@')) {
+                const preview = library.previewDuckMove(current.fen, current.duck, notation);
+                if (preview.placements.length) {
+                    duckMove = { notation, fen: preview.fen, duck: current.duck, placements: preview.placements };
+                    promotion = selected = undefined;
+                    const picker = byId('import-duck-square');
+                    picker.replaceChildren(new Option('Select a square', ''),
+                        ...preview.placements.map(square => new Option(square, square)));
+                    showPosition();
+                    picker.focus({ preventScroll: true });
+                    return;
+                }
+            }
+            const child = library.playReviewMove(current, notation);
             byId('import-move').value = '';
             advance(child);
         } catch (error) {
@@ -69,26 +95,29 @@ export function createPositionReview({ boardLibrary, renderSquares, promotionMov
         version++;
         byId('import-analysis').hidden = false;
         byId('import-analysis-result').textContent = '';
-        byId('import-analyze').disabled = false;
+        byId('import-analyze').disabled = !!duckMove;
         byId('import-move-feedback').textContent = '';
-        byId('import-move').placeholder = current.rules === 'duck' ? 'e2e4@d5 (move and duck square)' : 'Nf3 or g1f3';
+        byId('import-move').placeholder = 'Nf3 or g1f3';
+        byId('import-move-form').hidden = !!duckMove;
+        byId('import-duck-place').hidden = !duckMove;
         byId('import-promotion').hidden = !promotion;
         const king = byId('import-promotion-role').querySelector('[value=k]');
         king.hidden = king.disabled = current.rules !== 'antichess';
         if (king.disabled && byId('import-promotion-role').value === 'k') byId('import-promotion-role').value = 'q';
         const movement = boardConfig(current);
         const config = {
-            ...movement, fen: current.fen, orientation: flipped ? 'black' : 'white', lastMove: current.lastMove || [],
-            drawable: current.rules === 'duck' ? library.duckDrawable(current.duck) : { enabled: true, autoShapes: [] },
+            ...movement, fen: duckMove?.fen ?? current.fen, orientation: orientation(), lastMove: current.lastMove || [],
+            drawable: current.rules === 'duck' ? library.duckDrawable(duckMove ? null : current.duck) : { enabled: true, autoShapes: [] },
         };
         config.movable.events = { after: moveOnBoard };
         if (ground) ground.set(config);
         byId('imported-board-view').hidden = false;
         if (!ground) ground = library.Chessground(byId('imported-board'), config);
         renderFallback(current, movement);
+        renderDuckPlacement(duckMove, orientation());
         const players = imported.players?.filter(Boolean).join(' vs. ');
         byId('import-description').textContent = [players, imported.result === '*' ? '' : imported.result,
-            current.turn === 'white' ? 'White to move' : 'Black to move'].filter(Boolean).join(' · ');
+            duckMove ? 'Place the duck' : current.turn === 'white' ? 'White to move' : 'Black to move'].filter(Boolean).join(' · ');
         byId('import-first').disabled = byId('import-previous').disabled = ply === 0;
         byId('import-next').disabled = byId('import-last').disabled = !current.children.length;
         const continuation = byId('import-continuations');
@@ -115,7 +144,7 @@ export function createPositionReview({ boardLibrary, renderSquares, promotionMov
 
     function go(target) {
         ply = target;
-        selected = promotion = undefined;
+        selected = promotion = duckMove = undefined;
         showPosition();
     }
 
@@ -172,8 +201,7 @@ export function createPositionReview({ boardLibrary, renderSquares, promotionMov
     byId('import-flip').addEventListener('click', event => {
         flipped = !flipped;
         event.currentTarget.setAttribute('aria-pressed', String(flipped));
-        ground?.set({ orientation: flipped ? 'black' : 'white' });
-        renderFallback(line[ply], boardConfig(line[ply]));
+        showPosition();
     });
     byId('import-move-form').addEventListener('submit', event => {
         event.preventDefault();
@@ -182,6 +210,14 @@ export function createPositionReview({ boardLibrary, renderSquares, promotionMov
     byId('import-promotion').addEventListener('submit', event => {
         event.preventDefault();
         if (promotion) tryMove(promotion + byId('import-promotion-role').value);
+    });
+    byId('import-duck-place').addEventListener('submit', event => {
+        event.preventDefault();
+        placeDuck(byId('import-duck-square').value);
+    });
+    byId('import-duck-cancel').addEventListener('click', () => {
+        duckMove = undefined;
+        showPosition();
     });
     byId('import-export').addEventListener('click', () => {
         const pgn = boardLibrary().exportReview(imported);

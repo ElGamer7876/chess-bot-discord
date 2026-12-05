@@ -1,6 +1,8 @@
 import { variants, variantName } from '/variants.mjs?v=3';
+import { createDuckPlacement } from '/duck-board.js?v=1';
 
 const byId = id => document.getElementById(id);
+const renderDuckPlacement = createDuckPlacement(byId('game-board-view'), byId('duck-tray'), placeDuck);
 const files = 'abcdefgh';
 const symbols = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 const pieces = { k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' };
@@ -118,7 +120,7 @@ function selectSquare(square, piece, ownColor) {
     const pre = canPremove();
     if ((!canMove() && !pre) || sending) return;
     if (duckMove) {
-        if (duckMove.placements.includes(square)) byId('duck-square').value = square;
+        placeDuck(square);
         return;
     }
     const color = piece === piece.toUpperCase() ? 'w' : 'b';
@@ -157,7 +159,7 @@ function moveOnBoard(from, to) {
         const updateMove = () => { byId('move').value = from + to + picker.value; };
         picker.onchange = updateMove;
         updateMove();
-        picker.focus();
+        picker.focus({ preventScroll: true });
     } else if (game.variant === 'duck') {
         stageDuckMove(from + to);
     } else if (account?.preferences.moveConfirmation === 'always' ||
@@ -169,6 +171,12 @@ function moveOnBoard(from, to) {
         byId('play-staged-move').focus();
     } else {
         act('move', from + to);
+    }
+}
+
+function placeDuck(square) {
+    if (!sending && canMove() && duckMove?.placements.includes(square)) {
+        void act('move', duckMove.notation + '@' + square);
     }
 }
 
@@ -338,7 +346,7 @@ function showGame(data) {
         }
     }
     game = data;
-    if (duckMove && (!canMove() || sending || duckMove.id !== data.id ||
+    if (duckMove && (!canMove() || duckMove.id !== data.id ||
         duckMove.fen !== data.fen || duckMove.duck !== data.duck)) duckMove = undefined;
     const nextKey = [data.fen, data.duck, duckMove?.notation, profile?.uid, authFinished, data.status,
         sending, reviewPly, boardFlipped, !!boardLibrary].join('|');
@@ -348,7 +356,7 @@ function showGame(data) {
     if (boardKey !== nextKey) {
         selection = null;
         try {
-            const position = duckMove ? { ...data, fen: duckMove.preview } :
+            const position = duckMove ? { ...data, fen: duckMove.preview, duck: sending ? data.duck : null } :
                 reviewPly === null ? data : boardLibrary.reviewPosition(data.history, reviewPly, data.variant, data.startFen);
             board(byId('board'), position.fen, true, { flipped: boardFlipped, duck: position.duck });
             renderLichessBoard(position);
@@ -427,7 +435,8 @@ function showGame(data) {
         if (action === 'draw') button.textContent = rivalOffer ? 'Accept draw' :
             data.drawOffer ? 'Draw offered' : 'Offer a draw';
     }
-    byId('duck-place').hidden = !duckMove;
+    byId('duck-place').hidden = !duckMove || sending;
+    renderDuckPlacement(sending ? undefined : duckMove, boardOrientation());
     byId('move-form').hidden = !canMove() || !!duckMove;
     byId('move').placeholder = data.variant === 'duck' ? 'Nf3 or e2e4@d5' : 'Nf3 or g1f3';
     byId('move-form').querySelector('button').disabled = sending;
@@ -1253,6 +1262,7 @@ function lobbyViews() {
 
 function resetGameView() {
     duckMove = undefined;
+    renderDuckPlacement(undefined, 'white');
     byId('duck-place').hidden = true;
     if (pgnUrl) URL.revokeObjectURL(pgnUrl);
     clearPremove();
@@ -1470,8 +1480,7 @@ async function initialize() {
     });
     byId('duck-place').addEventListener('submit', event => {
         event.preventDefault();
-        const square = byId('duck-square').value;
-        if (duckMove?.placements.includes(square)) void act('move', duckMove.notation + '@' + square);
+        placeDuck(byId('duck-square').value);
     });
     byId('duck-cancel').addEventListener('click', () => {
         duckMove = undefined;
@@ -1484,7 +1493,7 @@ async function initialize() {
         const current = fourPlayerPath.exec(location.pathname);
         fourPlayer.onRoute(!!current, current?.[1]);
     }).catch(() => { byId('four-player-error').textContent = 'The four-player board could not load. Reload and try again.'; });
-    import('/position-review.js?v=8').then(({ createPositionReview }) => {
+    import('/position-review.js?v=9').then(({ createPositionReview }) => {
         positionReview = createPositionReview({ boardLibrary: () => boardLibrary, renderSquares: board, promotionMove, api, signedIn: () => !!profile });
         positionReview.open();
     }).catch(() => { byId('import-feedback').textContent = 'Review could not load. Reload and try again.'; });

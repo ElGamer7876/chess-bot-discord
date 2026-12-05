@@ -7,9 +7,9 @@
     <title>Chess on Discord</title>
     <link rel="icon" type="image/png" href="/assets/chess-icon.png">
     <script src="/theme.js?v=3"></script>
-    <link rel="stylesheet" href="/styles.css?v=17">
+    <link rel="stylesheet" href="/styles.css?v=18">
     <link rel="stylesheet" href="/generated/board.css">
-    <script type="module" src="/app.js?v=34"></script>
+    <script type="module" src="/app.js?v=35"></script>
 </head>
 <body>
     <header class="top" id="top">
@@ -312,7 +312,8 @@
                         </div>
                     </form>
                     <form id="duck-place" hidden>
-                        <label for="duck-square">Move the duck to an empty square</label>
+                        <label for="duck-square">Drag the duck or choose a highlighted square</label>
+                        <div id="duck-tray" class="duck-placement-tray" hidden aria-hidden="true"></div>
                         <div class="form-row">
                             <select id="duck-square" required></select>
                             <button type="submit">Place duck</button>
@@ -568,6 +569,15 @@
                     <button type="submit">Promote</button>
                 </form>
                 <p id="import-move-feedback" role="status"></p>
+                <form id="import-duck-place" hidden>
+                    <label for="import-duck-square">Drag the duck or choose a highlighted square</label>
+                    <div id="import-duck-tray" class="duck-placement-tray" hidden aria-hidden="true"></div>
+                    <div class="form-row">
+                        <select id="import-duck-square" required></select>
+                        <button type="submit">Place duck</button>
+                        <button type="button" id="import-duck-cancel">Cancel</button>
+                    </div>
+                </form>
                 <ol id="import-history" aria-label="Current move line"></ol>
                 <div id="import-analysis" hidden>
                     <button id="import-analyze" type="button">Analyze position</button>
