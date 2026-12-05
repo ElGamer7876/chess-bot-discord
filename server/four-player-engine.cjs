@@ -2,6 +2,7 @@ const { spawn, spawnSync } = require('node:child_process');
 const { accessSync, constants, statSync } = require('node:fs');
 const { createInterface } = require('node:readline');
 const { legalMoves, parseSquare, squareName } = require('./four-player-rules.cjs');
+const chaturajiEngine = require('./chaturaji-engine.cjs');
 
 const fourPlayerEngines = {
     teams: {
@@ -12,6 +13,7 @@ const fourPlayerEngines = {
         id: 'stockfish-4pc-ffa', name: '4PC FFA', identity: /^id name FFA-Engine\b/m,
         path: process.env.CHESS_FFA_ENGINE_PATH || '/srv/apps/chess-bot/engine/four-player-ffa',
     },
+    chaturaji: { id: 'flutteraji', name: 'Flutteraji' },
 };
 const probes = new Map();
 let searching = false;
@@ -72,6 +74,7 @@ function matchEngineMove(position, notation) {
 }
 
 function fourPlayerEngineAvailable(mode) {
+    if (mode === 'chaturaji') return chaturajiEngine.available();
     const engine = fourPlayerEngines[mode];
     if (!engine) return false;
     try {
@@ -91,6 +94,7 @@ function fourPlayerEngineAvailable(mode) {
 }
 
 function searchFourPlayer(state, analysis = false) {
+    if (state.mode === 'chaturaji') return chaturajiEngine.search(state.position, analysis ? 2000 : state.engine.elo, state.history.length);
     if (searching) return null;
     const { position, mode, points, engine } = state;
     const config = fourPlayerEngines[mode];
@@ -150,3 +154,4 @@ function searchFourPlayer(state, analysis = false) {
 }
 
 module.exports = { fourPlayerEngines, fourPlayerEngineAvailable, searchFourPlayer, fen4, matchEngineMove };
+

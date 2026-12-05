@@ -475,7 +475,7 @@ async function playBughouseEngineTurn() {
 
 async function playFourPlayerEngineTurn() {
     const { rows } = await db.query(`SELECT code, state FROM four_player_rooms
-        WHERE state->>'status' = 'active' AND state ? 'engine' AND state->>'mode' IN ('teams', 'ffa')
+        WHERE state->>'status' = 'active' AND state ? 'engine' AND state->>'mode' IN ('teams', 'ffa', 'chaturaji')
         AND ((state->'engine'->'uids') ? (state->'seats'->>((state->'position'->>'turn')::int))
             OR (state->>'startedTurnAt')::bigint + CASE WHEN jsonb_array_length(state->'history') < 4 THEN $1
                 ELSE (state->'clocks'->>((state->'position'->>'turn')::int))::bigint END <= $2)
@@ -501,9 +501,14 @@ async function playFourPlayerEngineTurn() {
         const now = Date.now();
         if (!expire(fresh, now) && move && fresh.startedTurnAt === before && fresh.history.length === ply &&
             fresh.position.turn === turn && fresh.engine.uids.includes(fresh.seats[turn]) &&
-            repetitionKey(fresh.position) === repetitionKey(state.position)) {
-            if (move === 'resign') forfeitFfaSeat(fresh, turn, now, 'resignation');
-            else makeMove(fresh, { from: squareName(move.from), to: squareName(move.to), promotion: move.promotion }, now);
+            (fresh.mode === 'chaturaji' ? chaturajiKey(fresh.position) === chaturajiKey(state.position) :
+                repetitionKey(fresh.position) === repetitionKey(state.position))) {
+            if (move === 'resign' && fresh.mode === 'chaturaji') forfeitChaturaji(fresh, turn, now);
+            else if (move === 'resign') forfeitFfaSeat(fresh, turn, now, 'resignation');
+            else {
+                const name = fresh.mode === 'chaturaji' ? chaturaji.squareName : squareName;
+                makeMove(fresh, { from: name(move.from), to: name(move.to), promotion: move.promotion }, now);
+            }
         }
         fresh.engine.lastAt = now;
         await recordRoomRatings(client, fresh);
@@ -542,6 +547,17 @@ async function reviewFourPlayerRoom(code, viewer, query) {
             suggested: await analyzeBughouseBoard(replay.boards[board].fen) };
     }
     if (!fourPlayerEngineAvailable(mode)) throw new GameError('The engine for this mode is temporarily unavailable.', 503);
+    if (mode === 'chaturaji') {
+        if (replay.position.finished || !chaturaji.legalMoves(replay.position).length) {
+            return { ...result, engine: 'Flutteraji', suggested: { move: null, evaluation: null } };
+        }
+        const search = searchFourPlayer({ ...replay, mode }, true);
+        if (!search) throw new GameError('The chess engine is busy. Please try again shortly.', 503);
+        const move = await search;
+        if (move === 'resign') return { ...result, engine: 'Flutteraji', suggested: { move: 'Resign', evaluation: null, squares: [] } };
+        const squares = [chaturaji.squareName(move.from), chaturaji.squareName(move.to)];
+        return { ...result, engine: 'Flutteraji', suggested: { evaluation: null, squares, move: squares.join('–') } };
+    }
     if (legalMoves(replay.position).next().done ||
         (mode === 'ffa' && new Set([...replay.position.eliminated, ...replay.position.resigned]).size >= 3)) {
         return { ...result, engine: fourPlayerEngines[mode].name, suggested: { move: null, evaluation: null } };

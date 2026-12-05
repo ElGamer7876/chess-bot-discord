@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { newPosition, parseSquare, legalMoves, applyMove, forfeit } = require('../server/chaturaji-rules.cjs');
+const { fen, findMove } = require('../server/chaturaji-engine.cjs');
 
 const at = parseSquare;
 
@@ -10,6 +11,9 @@ test('Chaturaji starts with four correctly oriented armies', () => {
     assert.deepEqual(state.board[at('a8')], { color: 1, role: 'r' });
     assert.deepEqual(state.board[at('e8')], { color: 2, role: 'k' });
     assert.ok(legalMoves(state, at('a2')).some(move => move.to === at('a3')));
+    assert.equal(fen(state), 'bRbP2yKyByNyR/bNbP2yPyPyPyP/bBbP6/bKbP6/6gPgK/6gPgB/rPrPrPrP2gPgN/rRrNrBrK2gPgR 0/0/0/0 r 0');
+    assert.deepEqual(findMove(state, 'a2a3'), { from: at('a2'), to: at('a3') });
+    assert.equal(findMove(state, 'a2a5'), null);
 });
 
 test('a new double check earns a point', () => {
