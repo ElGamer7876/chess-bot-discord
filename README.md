@@ -65,7 +65,7 @@ In **Settings → Privacy**, choose who can send direct challenges and rematches
 
 Player profiles show per-category Elo and recent games at `/players/<uid>`. Signed-in players can edit their bio, display and game preferences, profile visibility, search visibility, and friend request preferences under **Settings**.
 
-Classic sounds play for moves, captures, checks, and game endings after you interact with the page. **Settings → Sounds** lets you adjust the volume, mute sounds, or import and build `.pckchess` files for this device or the community catalog. Version 1 is UTF-8 JSON with `format: "pckchess"`, `version: 1`, a name, a description, and a `sounds` map. The supported keys are `move`, `capture`, `check`, and `end`. Each value has a MIME `type` and base64 `data` for a WAV, Ogg, or MP3 clip up to 150 kB. The entire file is limited to 850 kB.
+Classic sounds play for moves, captures, checks, and game endings after you interact with the page. **Settings → Sounds** lets you adjust the volume, mute sounds, or import and build `.pckchess` files for this device or the community catalog. Version 1 is UTF-8 JSON with `format: "pckchess"`, `version: 1`, a name, a description, and a `sounds` map. The supported keys are `move`, `capture`, `check`, `end`, and the optional result-specific sounds `win`, `loss`, and `draw`. Older packs remain compatible; when a result-specific sound is missing, `end` is used. Each value has a MIME `type` and base64 `data` for a WAV, Ogg, or MP3 clip up to 150 kB. The entire file is limited to 850 kB.
 
 **Settings → Sounds → Use Lichess Piano** uses Enigmahack’s original, AGPL-licensed Lichess Piano set. See the [sound credits](public/assets/sounds/lichess-piano/CREDITS.txt).
 

@@ -1,5 +1,5 @@
 import { SOUND_PACK_TYPE, MAX_PACK_BYTES, MAX_CLIP_BYTES, soundEvents, audioMime,
-    decodeClip, encodeClip, parsePack, validatePack, packFilename } from '/sound-pack.mjs';
+    decodeClip, encodeClip, parsePack, validatePack, packFilename } from '/sound-pack.mjs?v=2';
 
 const node = id => document.getElementById(id);
 const defaultVolume = 65;
@@ -138,7 +138,7 @@ export function createSounds({ api, getToken, isSignedIn, embedded }) {
         if (!volume || mode === 'muted') return Promise.resolve();
         if (mode === 'classic') return playClassic(event, preview);
         if (mode === 'lichess') return playPiano(outcome || event, preview);
-        const clip = active.sounds[event] ?? active.sounds.move;
+        const clip = active.sounds[outcome] ?? active.sounds[event] ?? active.sounds.move;
         return clip ? playClip(clip, preview) : Promise.resolve();
     }
 
@@ -428,3 +428,4 @@ export function createSounds({ api, getToken, isSignedIn, embedded }) {
         },
     };
 }
+

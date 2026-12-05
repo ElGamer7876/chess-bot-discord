@@ -1,7 +1,8 @@
 export const SOUND_PACK_TYPE = 'application/vnd.chess.sound-pack+json';
 export const MAX_PACK_BYTES = 850_000;
 export const MAX_CLIP_BYTES = 150_000;
-export const soundEvents = { move: 'Move', capture: 'Capture', check: 'Check', end: 'Game end' };
+export const soundEvents = { move: 'Move', capture: 'Capture', check: 'Check', end: 'Game end',
+    win: 'Victory', loss: 'Defeat', draw: 'Draw' };
 
 export function audioMime(bytes) {
     const text = (offset, size) => String.fromCharCode(...bytes.subarray(offset, offset + size));
@@ -72,3 +73,4 @@ export function parsePack(text) {
 export function packFilename(name) {
     return (name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 70) || 'sounds') + '.pckchess';
 }
+

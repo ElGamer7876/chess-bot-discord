@@ -34,3 +34,11 @@ test('packs reject unknown events, external sources and mismatched audio types',
     assert.throws(() => parsePack(JSON.stringify({ ...pack, sounds: { move: { type: 'audio/wav', url: 'https://example.com/x' } } })), /valid clip/);
     assert.throws(() => parsePack(JSON.stringify({ ...pack, sounds: { move: { type: 'audio/ogg', data: encodeClip(playableWav()) } } })), /WAV, Ogg, or MP3/);
 });
+
+test('result-specific sounds survive pack import while older packs still work', () => {
+    const clip = { type: 'audio/wav', data: encodeClip(playableWav()) };
+    const pack = { format: 'pckchess', version: 1, name: 'Results', sounds: { end: clip, win: clip, loss: clip, draw: clip } };
+    assert.deepEqual(Object.keys(parsePack(JSON.stringify(pack)).sounds), ['end', 'win', 'loss', 'draw']);
+    assert.deepEqual(Object.keys(parsePack(JSON.stringify({ ...pack, sounds: { end: clip } })).sounds), ['end']);
+});
+

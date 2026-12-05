@@ -1629,7 +1629,7 @@ async function initialize() {
         applyRoute();
         if (game) showGame(game);
     }).catch(() => { byId('queue-state').textContent = 'Could not load quick pairing. Reload and try again.'; });
-    import('/sounds.js?v=3').then(({ createSounds }) => {
+    import('/sounds.js?v=4').then(({ createSounds }) => {
         sounds = createSounds({ api, getToken: () => auth, isSignedIn: () => !!profile, embedded });
         if (settingsPath.test(location.pathname)) sounds.activatePanel();
     }).catch(() => {
