@@ -17,6 +17,7 @@ const roomLifetime = 24 * 60 * 60 * 1000;
 const quickLifetime = 10 * 60 * 1000;
 const controls = { '3+2': [3, 2], '5+2': [5, 2], '10+5': [10, 5] };
 const ratingPool = state => state.mode && state.mode !== 'teams' ? state.mode + ':' + state.control : state.control;
+const engineRetryAfter = new Map();
 
 function finish(state, winner, reason) {
     state.status = reason === 'opening timeout' || reason === 'opening resignation' ? 'cancelled' : 'finished';
@@ -474,12 +475,17 @@ async function playBughouseEngineTurn() {
 }
 
 async function playFourPlayerEngineTurn() {
+    const now = Date.now();
+    for (const [code, retryAt] of engineRetryAfter) if (retryAt <= now) engineRetryAfter.delete(code);
     const { rows } = await db.query(`SELECT code, state FROM four_player_rooms
         WHERE state->>'status' = 'active' AND state ? 'engine' AND state->>'mode' IN ('teams', 'ffa', 'chaturaji')
+        AND (NOT (code = ANY($3::text[])) OR (state->>'startedTurnAt')::bigint +
+            CASE WHEN jsonb_array_length(state->'history') < 4 THEN $1
+                ELSE (state->'clocks'->>((state->'position'->>'turn')::int))::bigint END <= $2)
         AND ((state->'engine'->'uids') ? (state->'seats'->>((state->'position'->>'turn')::int))
             OR (state->>'startedTurnAt')::bigint + CASE WHEN jsonb_array_length(state->'history') < 4 THEN $1
                 ELSE (state->'clocks'->>((state->'position'->>'turn')::int))::bigint END <= $2)
-        ORDER BY (state->'engine'->>'lastAt')::bigint, code LIMIT 1`, [openingMs, Date.now()]);
+        ORDER BY (state->'engine'->>'lastAt')::bigint, code LIMIT 1`, [openingMs, now, [...engineRetryAfter.keys()]]);
     if (!rows.length) return;
     const { code, state } = rows[0];
     const { turn } = state.position;
@@ -487,8 +493,10 @@ async function playFourPlayerEngineTurn() {
     const ply = state.history.length;
     let move;
     let searchError;
-    if (!expire(state, Date.now()) && state.engine.id === fourPlayerEngines[state.mode].id && fourPlayerEngineAvailable(state.mode)) {
-        try {
+    if (!expire(state, now)) {
+        if (state.engine.id !== fourPlayerEngines[state.mode].id || !fourPlayerEngineAvailable(state.mode)) {
+            searchError = new Error('The configured four-player engine is unavailable.');
+        } else try {
             move = await searchFourPlayer(state);
         } catch (error) {
             searchError = error;
@@ -514,7 +522,11 @@ async function playFourPlayerEngineTurn() {
         await recordRoomRatings(client, fresh);
         await client.query('UPDATE four_player_rooms SET state = $2 WHERE code = $1', [code, fresh]);
     });
-    if (searchError) throw searchError;
+    if (searchError) {
+        engineRetryAfter.set(code, Date.now() + 10_000);
+        throw searchError;
+    }
+    engineRetryAfter.delete(code);
 }
 
 async function reviewFourPlayerRoom(code, viewer, query) {

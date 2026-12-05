@@ -130,7 +130,7 @@ export function createTv({ api, clock, boardLibrary, renderSquares, internalPath
         try {
             const games = await api('/api/tv/four-player');
             if (!active) return;
-            const labels = { teams: 'Teams', ffa: 'Free-for-All', bughouse: 'Bughouse' };
+            const labels = { teams: 'Teams', ffa: 'Free-for-All', bughouse: 'Bughouse', chaturaji: 'Chaturaji' };
             byId('tv-four-games').replaceChildren(...games.map(room => {
                 const row = document.createElement('li');
                 const link = document.createElement('a');
@@ -168,3 +168,4 @@ export function createTv({ api, clock, boardLibrary, renderSquares, internalPath
         onBoardReady: renderPosition,
     };
 }
+
