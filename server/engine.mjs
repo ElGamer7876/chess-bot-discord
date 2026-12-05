@@ -21,6 +21,8 @@ const engines = {
 };
 const engineProbes = new Map();
 let busy = false;
+let nextAnalysisAt = 0;
+const engineRetryAfter = new Map();
 
 function advertisedVariants(line) {
     return line.split(' var ').slice(1);
@@ -80,6 +82,9 @@ function engineRules(variant) {
 function search(fen, elo, ms, variant = 'standard', id = primaryEngine(variant)) {
     if (!engineAvailable(variant, id)) throw new GameError('The selected engine is temporarily unavailable.', 503);
     if (busy) throw new GameError('The chess engine is busy. Please try again shortly.', 503);
+    if (elo === undefined && Date.now() < nextAnalysisAt) {
+        throw new GameError('The chess engine is busy. Please try again shortly.', 503);
+    }
     busy = true;
     return new Promise((resolve, reject) => {
         const rules = engineRules(variant);
@@ -98,6 +103,7 @@ function search(fen, elo, ms, variant = 'standard', id = primaryEngine(variant))
             lines.close();
             engine.kill();
             busy = false;
+            if (elo === undefined) nextAnalysisAt = Date.now() + 1500;
             if (error) reject(error);
             else resolve(result);
         };
@@ -151,7 +157,7 @@ function search(fen, elo, ms, variant = 'standard', id = primaryEngine(variant))
 }
 
 function fairPlayProbe(fen) {
-    return busy || !engineAvailable() ? null : search(fen, undefined, 240);
+    return busy || Date.now() < nextAnalysisAt || !engineAvailable() ? null : search(fen, undefined, 240);
 }
 
 async function botGame(actor, input = {}) {
@@ -193,6 +199,8 @@ async function botGame(actor, input = {}) {
 
 async function playEngineTurn() {
     if (busy) return;
+    const now = Date.now();
+    for (const [id, deadline] of engineRetryAfter) if (deadline <= now) engineRetryAfter.delete(id);
     const enabled = Object.keys(variants).flatMap(variant =>
         [...new Set([primaryEngine(variant), legacyEngine(variant)])]
             .filter(id => engineAvailable(variant, id)).map(id => variant + ':' + id));
@@ -203,15 +211,23 @@ async function playEngineTurn() {
         AND state->'engine'->>'uid' = (CASE WHEN jsonb_array_length(state->'history') % 2 = 0 THEN white_uid ELSE black_uid END)::text
         AND (COALESCE(state->>'variant', 'standard') || ':' ||
             COALESCE(state->'engine'->>'id', split_part(players.discord_id, ':', 2))) = ANY($1::text[])
-        ORDER BY (state->>'startedAt')::bigint LIMIT 1`, [enabled]);
+        AND NOT (games.id = ANY($2::bigint[]))
+        ORDER BY (state->>'startedAt')::bigint LIMIT 1`, [enabled, [...engineRetryAfter.keys()]]);
     if (!rows[0]) return;
     const { id, state } = rows[0];
     if (busy) return;
     const variant = state.variant || 'standard';
     const { chess } = position(state);
-    const response = await search(engineFen(chess, variant), state.engine.elo, 180, variant, state.engine.id ?? legacyEngine(variant));
-    const move = legalEngineMove(chess, variant, response.move);
-    if (!move) return;
+    let response;
+    let move;
+    try {
+        response = await search(engineFen(chess, variant), state.engine.elo, 180, variant, state.engine.id ?? legacyEngine(variant));
+        move = legalEngineMove(chess, variant, response.move);
+        if (!move) throw new GameError('The engine returned an illegal move.', 503);
+    } catch (error) {
+        engineRetryAfter.set(id, Date.now() + 10_000);
+        throw error;
+    }
     await transaction(async client => {
         const game = await getLocked(client, id);
         if (game.state.status !== 'active' || game.state.history.length !== state.history.length) return;
