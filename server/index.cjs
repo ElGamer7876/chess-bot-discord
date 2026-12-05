@@ -2,7 +2,7 @@ const express = require('express');
 const { join } = require('node:path');
 const { randomBytes, createHmac, timingSafeEqual } = require('node:crypto');
 const { db, initialize, player, changeGame, readGame, recentGames, ratings, leaderboard, expireGames,
-    accountSettings, updateSettings, publicProfile, friends, findPlayers, changeFriend, removeProfile, setUsername } = require('./store.cjs');
+    accountSettings, updateSettings, publicProfile, friends, pendingFriends, findPlayers, changeFriend, removeProfile, setUsername } = require('./store.cjs');
 const { GameError } = require('./game.mjs');
 const { SOUND_PACK_TYPE, MAX_PACK_BYTES, parsePack, validatePack, packFilename } = require('../public/sound-pack.mjs');
 const { listSoundPacks, soundPack, publishSoundPack, setSoundPackVisibility } = require('./sounds.cjs');
@@ -237,6 +237,9 @@ app.post('/api/me/settings', asyncRoute(async (req, res) => {
 }));
 app.get('/api/friends', asyncRoute(async (req, res) => {
     res.json(await friends((await requireSession(req)).uid));
+}));
+app.get('/api/friends/pending', asyncRoute(async (req, res) => {
+    res.json(await pendingFriends((await requireSession(req)).uid));
 }));
 app.get('/api/players', asyncRoute(async (req, res) => {
     res.json(await findPlayers((await requireSession(req)).uid, req.query.q));

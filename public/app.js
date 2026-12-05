@@ -820,6 +820,8 @@ async function actOnInvitation(operation) {
 
 let friendsSignature;
 let friendsSearch = '';
+let friendsSearchTimer;
+let friendsSearchVersion = 0;
 let socialBusy = false;
 const relationshipLabels = { friend: 'Friend', outgoing: 'Request sent', incoming: 'Incoming request' };
 const friendshipActions = {
@@ -842,8 +844,9 @@ function peopleList(container, people, emptyText) {
         identity.append(name, info);
         const actions = document.createElement('div');
         actions.className = 'person-actions';
-        const options = friendshipActions[person.relationship] || [['Add friend', 'request']];
-        for (const [label, operation] of person.relationship === 'friend' ? [['Challenge', 'challenge'], ...options] : options) {
+        const options = friendshipActions[person.relationship] || (person.canRequest === false ? [] : [['Add friend', 'request']]);
+        const canChallenge = person.relationship === 'friend' && person.canChallenge !== false;
+        for (const [label, operation] of canChallenge ? [['Challenge', 'challenge'], ...options] : options) {
             const button = document.createElement('button');
             button.type = 'button';
             button.textContent = label;
@@ -870,14 +873,41 @@ async function updateFriends() {
     const signature = JSON.stringify(results);
     if (signature === friendsSignature) return;
     friendsSignature = signature;
-    peopleList(byId('friends'), results, 'You have no friends or pending requests.');
+    const incoming = results.filter(person => person.relationship === 'incoming');
+    peopleList(byId('friends'), results.filter(person => person.relationship === 'friend'), 'Your friends list is empty.');
+    peopleList(byId('incoming-friends'), incoming, 'No incoming requests.');
+    peopleList(byId('outgoing-friends'), results.filter(person => person.relationship === 'outgoing'), 'No sent requests.');
+}
+
+function showFriendCount(incoming) {
+    const badge = byId('friends-badge');
+    badge.hidden = incoming === 0;
+    badge.textContent = incoming ? String(incoming) : '';
+    if (incoming) badge.setAttribute('aria-label', incoming + (incoming === 1 ? ' incoming request' : ' incoming requests'));
+}
+
+async function updateFriendCount() {
+    const { incoming } = await api('/api/friends/pending');
+    showFriendCount(incoming);
 }
 
 async function searchFriends(query) {
-    const results = await api('/api/players?q=' + encodeURIComponent(query));
+    const version = ++friendsSearchVersion;
     friendsSearch = query;
-    byId('search-results').hidden = false;
-    peopleList(byId('found-players'), results, 'No players match that name, @username or UID.');
+    const status = byId('friends-search-status');
+    status.textContent = 'Searching…';
+    try {
+        const results = await api('/api/players?q=' + encodeURIComponent(query));
+        if (version !== friendsSearchVersion) return;
+        status.textContent = results.length === 1 ? '1 result' : results.length + ' results';
+        byId('search-results').hidden = false;
+        peopleList(byId('found-players'), results, 'No players match that name, @username or UID.');
+    } catch (error) {
+        if (version === friendsSearchVersion) {
+            byId('search-results').hidden = true;
+            status.textContent = error.message;
+        }
+    }
 }
 
 async function editFriendship(uid, operation, button) {
@@ -887,7 +917,7 @@ async function editFriendship(uid, operation, button) {
     byId('friends-error').textContent = '';
     try {
         await api('/api/friends/' + uid, { operation });
-        await updateFriends();
+        await Promise.all([updateFriends(), updateFriendCount()]);
         if (friendsSearch) await searchFriends(friendsSearch);
     } catch (error) {
         byId('friends-error').textContent = error.message;
@@ -1097,7 +1127,7 @@ async function displayProfile(uid) {
         bio.textContent = data.bio;
         bio.hidden = !data.bio;
         edit.hidden = profile?.uid !== data.uid;
-        challenge.hidden = data.friendship?.relationship !== 'friend';
+        challenge.hidden = data.friendship?.relationship !== 'friend' || data.friendship.canChallenge === false;
         challenge.href = internalPath('/#challenge-' + data.uid);
         record.replaceChildren(...Object.entries(data.record).map(([key, value]) => {
             const item = document.createElement('div');
@@ -1124,23 +1154,27 @@ function enableSocial() {
     byId('friends-search-panel').hidden = byId('friends-list-panel').hidden = byId('ratings-panel').hidden = false;
     const showFriends = () => updateFriends().catch(error => { byId('friends-error').textContent = error.message; });
     showFriends();
+    const refreshFriendCount = () => updateFriendCount().catch(() => {});
+    refreshFriendCount();
     updateRatings();
     setInterval(() => { if (!socialBusy && !document.hidden && !byId('friends-panel').hidden) showFriends(); }, 10000);
-    byId('player-search').addEventListener('submit', async event => {
+    setInterval(() => { if (!socialBusy && !document.hidden) refreshFriendCount(); }, 15000);
+    const input = byId('player-query');
+    input.addEventListener('input', () => {
+        clearTimeout(friendsSearchTimer);
+        ++friendsSearchVersion;
+        friendsSearch = '';
+        byId('friends-search-status').textContent = '';
+        byId('search-results').hidden = true;
+        const query = input.value.trim();
+        const valid = query.startsWith('@') ? /^@[a-z0-9_]{2,24}$/i.test(query) : query.length >= 2 || /^\d$/.test(query);
+        if (valid) friendsSearchTimer = setTimeout(() => { void searchFriends(query); }, 270);
+    });
+    byId('player-search').addEventListener('submit', event => {
         event.preventDefault();
-        if (socialBusy) return;
-        socialBusy = true;
-        const button = event.currentTarget.querySelector('button');
-        button.disabled = true;
+        clearTimeout(friendsSearchTimer);
         byId('friends-error').textContent = '';
-        try {
-            await searchFriends(byId('player-query').value.trim());
-        } catch (error) {
-            byId('friends-error').textContent = error.message;
-        } finally {
-            socialBusy = false;
-            button.disabled = false;
-        }
+        void searchFriends(input.value.trim());
     });
 }
 

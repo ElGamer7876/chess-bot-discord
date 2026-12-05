@@ -355,6 +355,7 @@ async function publicProfile(id, viewer) {
     const uid = validId(id, 'a UID');
     const { rows } = await db.query(`SELECT p.uid, p.name, p.bio, p.username, p.preferences->>'visibility' AS visibility,
         p.preferences->>'friendRequests' IS DISTINCT FROM 'false' AS accepts_requests,
+        p.preferences->>'incomingChallenges' IS DISTINCT FROM 'nobody' AS accepts_challenges,
         CASE WHEN f.accepted THEN 'friend' WHEN f.requested_by = $2 THEN 'outgoing'
              WHEN f.requested_by IS NOT NULL THEN 'incoming' END AS relationship
         FROM players p
@@ -375,7 +376,8 @@ async function publicProfile(id, viewer) {
     ]);
     const { played, draws, wins } = totals.rows[0];
     const friendship = viewer && viewer !== uid ?
-        { relationship: account.relationship, canRequest: account.accepts_requests } : null;
+        { relationship: account.relationship, canRequest: account.accepts_requests,
+            ...(account.accepts_challenges ? {} : { canChallenge: false }) } : null;
     return { uid, name: account.name, username: account.username, bio: account.bio, ratings: scores, variantRatings: variantScores.rows, games,
         record: { played, wins, draws, losses: played - wins - draws }, headToHead, friendship };
 }
@@ -412,14 +414,27 @@ async function expireGames() {
 }
 
 const friendshipQuery = `SELECT p.uid, p.name, p.username, CASE WHEN f.accepted THEN 'friend'
-    WHEN f.requested_by = $1 THEN 'outgoing' WHEN f.requested_by IS NOT NULL THEN 'incoming' END AS relationship
+    WHEN f.requested_by = $1 THEN 'outgoing' WHEN f.requested_by IS NOT NULL THEN 'incoming' END AS relationship,
+    p.preferences->>'friendRequests' IS DISTINCT FROM 'false' AS accepts_requests,
+    p.preferences->>'incomingChallenges' IS DISTINCT FROM 'nobody' AS accepts_challenges
     FROM players p`;
+
+function friendshipPerson({ username, accepts_requests: canRequest, accepts_challenges: canChallenge, ...person }) {
+    return { ...person, ...(username ? { username } : {}), ...(canRequest ? {} : { canRequest: false }),
+        ...(canChallenge ? {} : { canChallenge: false }) };
+}
 
 async function friends(uid) {
     const { rows } = await db.query(friendshipQuery + `
         JOIN friendships f ON (f.first_uid = $1 AND f.second_uid = p.uid) OR (f.second_uid = $1 AND f.first_uid = p.uid)
         WHERE p.discord_id NOT LIKE 'deleted:%' ORDER BY lower(p.name), p.uid`, [uid]);
-    return rows.map(({ username, ...rest }) => ({ ...rest, ...(username ? { username } : {}) }));
+    return rows.map(friendshipPerson);
+}
+
+async function pendingFriends(uid) {
+    const { rows } = await db.query(`SELECT count(*)::int AS incoming FROM friendships WHERE NOT accepted
+        AND (first_uid = $1 OR second_uid = $1) AND requested_by <> $1`, [uid]);
+    return rows[0];
 }
 
 async function findPlayers(uid, query) {
@@ -427,16 +442,17 @@ async function findPlayers(uid, query) {
     const raw = query.trim();
     const handle = raw.startsWith('@');
     const search = handle ? raw.slice(1) : raw;
-    if (handle && !usernamePattern.test(search)) throw new GameError('Enter a valid @username.');
+    if (handle && !/^[a-z0-9_]{2,24}$/i.test(search)) throw new GameError('Enter at least two username characters.');
     if (search.length < 2 && !/^\d$/.test(search)) throw new GameError('Enter at least two letters or an exact UID.');
     const { rows } = await db.query(friendshipQuery + `
         LEFT JOIN friendships f ON f.first_uid = LEAST(p.uid, $1) AND f.second_uid = GREATEST(p.uid, $1)
         WHERE p.uid <> $1 AND p.discord_id NOT LIKE 'deleted:%' AND p.discord_id NOT LIKE 'engine:%'
             AND (p.preferences->>'discoverable' IS DISTINCT FROM 'false' OR f.accepted)
-            AND (lower(p.username) = lower($2) OR (NOT $3 AND
+            AND ((length($2) >= 2 AND strpos(lower(p.username), lower($2)) = 1) OR (NOT $3 AND
                 (p.uid::text = $2 OR (length($2) >= 2 AND strpos(lower(p.name), lower($2)) > 0))))
-        ORDER BY (lower(p.username) = lower($2)) DESC NULLS LAST, (p.uid::text = $2) DESC, lower(p.name), p.uid LIMIT 20`, [uid, search, handle]);
-    return rows.map(({ username, ...rest }) => ({ ...rest, ...(username ? { username } : {}) }));
+        ORDER BY (p.uid::text = $2 AND NOT $3) DESC, (lower(p.username) = lower($2)) DESC NULLS LAST,
+            (strpos(lower(p.username), lower($2)) = 1) DESC NULLS LAST, lower(p.name), p.uid LIMIT 20`, [uid, search, handle]);
+    return rows.map(friendshipPerson);
 }
 
 async function changeFriend(uid, target, operation) {
@@ -486,4 +502,4 @@ async function removeProfile(identity) {
 
 module.exports = { db, initialize, player, readGame, changeGame, recentGames, ratings, leaderboard, expireGames,
     transaction, validId, createGame, getLocked, saveGame, accountSettings, updateSettings, publicProfile, setUsername,
-    friends, findPlayers, changeFriend, removeProfile };
+    friends, pendingFriends, findPlayers, changeFriend, removeProfile };

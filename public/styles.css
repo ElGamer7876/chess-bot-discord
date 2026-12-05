@@ -84,7 +84,11 @@ p,label,footer{color:var(--muted)}
 .lobby__app{grid-area:app;min-width:0}
 .lobby__table{grid-area:table}
 .lobby__side{grid-area:side;margin-top:2em}
-.friends-page{display:grid;gap:1rem;width:min(100%,48rem);margin:1rem auto}
+.friends-page{display:grid;align-items:start;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:1rem;width:min(100%,70rem);margin:1rem auto}
+#friends-badge{display:inline-block;min-width:1.3em;padding:.08em .3em;border-radius:1em;background:var(--accent);color:var(--button-ink);text-align:center}
+#friends-search-status:empty{display:none}
+.friend-requests{margin-top:1rem;border-top:1px solid var(--border)}
+@media(max-width:740px){.friends-page{grid-template-columns:minmax(0,1fr)}}
 .lobby-actions,.lobby-account{display:grid;gap:1rem;min-width:0}
 .lobby-actions{padding-top:2.55rem}
 .play-actions{display:grid;gap:.55rem}

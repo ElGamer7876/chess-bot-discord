@@ -7,9 +7,9 @@
     <title>Chess on Discord</title>
     <link rel="icon" type="image/png" href="/assets/chess-icon.png">
     <script src="/theme.js?v=3"></script>
-    <link rel="stylesheet" href="/styles.css?v=19">
+    <link rel="stylesheet" href="/styles.css?v=20">
     <link rel="stylesheet" href="/generated/board.css">
-    <script type="module" src="/app.js?v=37"></script>
+    <script type="module" src="/app.js?v=38"></script>
 </head>
 <body>
     <header class="top" id="top">
@@ -17,7 +17,7 @@
             <a class="wordmark" href="/">Play</a>
             <div class="nav-pages">
                 <a href="/#my-games" id="games-link">My games</a>
-                <a href="/friends" id="friends-link">Friends</a>
+                <a href="/friends" id="friends-link">Friends <span id="friends-badge" hidden></span></a>
                 <a href="/puzzles">Puzzles</a>
                 <a href="/four-player">4 Player</a>
                 <a href="/review">Analysis</a>
@@ -255,13 +255,24 @@
                             <button type="submit" class="icon-action"><svg class="action-icon" aria-hidden="true"><use href="/assets/actions.svg#search"/></svg>Search</button>
                         </div>
                     </form>
+                    <p id="friends-search-status" role="status"></p>
                     <div id="search-results" hidden><h3>Search results</h3><ul class="people" id="found-players"></ul></div>
                 </div>
                 <p class="error" id="friends-error" role="status"></p>
             </section>
             <section class="panel" id="friends-list-panel" hidden>
-                <h2>Requests and friends</h2>
+                <h2>Your friends</h2>
                 <ul class="people" id="friends"></ul>
+                <div class="friend-requests">
+                    <section aria-labelledby="incoming-friends-heading">
+                        <h3 id="incoming-friends-heading">Incoming requests</h3>
+                        <ul class="people" id="incoming-friends"></ul>
+                    </section>
+                    <section aria-labelledby="outgoing-friends-heading">
+                        <h3 id="outgoing-friends-heading">Sent requests</h3>
+                        <ul class="people" id="outgoing-friends"></ul>
+                    </section>
+                </div>
             </section>
         </section>
         <section class="panel leaderboard" id="open-invitation" aria-labelledby="open-invitation-title" hidden>
