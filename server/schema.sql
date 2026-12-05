@@ -177,6 +177,14 @@ CREATE TABLE IF NOT EXISTS four_player_rooms (
     state jsonb NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS four_player_notifications (
+    code text NOT NULL REFERENCES four_player_rooms(code) ON DELETE CASCADE,
+    uid bigint NOT NULL REFERENCES players(uid),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    read_at timestamptz,
+    PRIMARY KEY (code, uid)
+);
+
 CREATE INDEX IF NOT EXISTS four_player_bughouse_engine_queue
 ON four_player_rooms (((state->'engine'->>'lastAt')::bigint), code)
 WHERE state->>'status' = 'active' AND state ? 'engine' AND state->>'mode' = 'bughouse';

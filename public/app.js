@@ -645,7 +645,16 @@ async function checkNotices() {
     noticeBusy = true;
     try {
         const [notification] = await api('/api/me/game-notifications');
-        if (!notification) return;
+        if (!notification) {
+            const [room] = await api('/api/me/four-player-notifications');
+            if (!room) return;
+            const labels = { teams: 'Teams', ffa: 'Free-for-All', bughouse: 'Bughouse' };
+            byId('game-notice-text').textContent = (labels[room.mode] || 'Four-player') + ' game started.';
+            byId('game-notice-link').href = internalPath('/four-player/' + room.code);
+            byId('game-notice').hidden = false;
+            await api('/api/me/four-player-notifications/' + room.code, { read: true });
+            return;
+        }
         byId('game-notice-text').textContent = 'Game #' + notification.game + ' started. You play ' +
             titleCase(notification.color) + ' against ' + notification.opponent + '.';
         byId('game-notice-link').href = internalPath('/games/' + notification.game);

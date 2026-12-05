@@ -223,6 +223,22 @@ app.post('/api/me/game-notifications/:id', asyncRoute(async (req, res) => {
     await readNotice((await requireSession(req)).uid, req.params.id);
     res.json({ read: true });
 }));
+app.get('/api/me/four-player-notifications', asyncRoute(async (req, res) => {
+    const user = await requireSession(req);
+    const { rows } = await db.query(`SELECT n.code, r.state->>'mode' AS mode FROM four_player_notifications n
+        JOIN four_player_rooms r ON r.code = n.code
+        WHERE n.uid = $1 AND n.read_at IS NULL AND r.state->>'status' = 'active'
+            AND n.created_at >= now() - interval '1 day'
+        ORDER BY n.created_at LIMIT 5`, [user.uid]);
+    res.json(rows);
+}));
+app.post('/api/me/four-player-notifications/:code', asyncRoute(async (req, res) => {
+    const user = await requireSession(req);
+    if (!/^[a-f0-9]{32}$/.test(req.params.code)) throw new GameError('Room not found.', 404);
+    await db.query('UPDATE four_player_notifications SET read_at = now() WHERE code = $1 AND uid = $2',
+        [req.params.code, user.uid]);
+    res.json({ read: true });
+}));
 app.get('/api/fair-play/review', asyncRoute(async (req, res) => {
     res.json(await fairPlayReview((await requireSession(req)).id));
 }));

@@ -521,6 +521,7 @@ async function removeProfile(identity) {
         await client.query('DELETE FROM game_messages WHERE sender_uid = $1', [identity.uid]);
         await client.query('DELETE FROM puzzle_attempts WHERE uid = $1', [identity.uid]);
         await client.query('DELETE FROM game_notifications WHERE uid = $1', [identity.uid]);
+        await client.query('DELETE FROM four_player_notifications WHERE uid = $1', [identity.uid]);
         await client.query('DELETE FROM daily_notifications WHERE uid = $1', [identity.uid]);
         await client.query('DELETE FROM fair_play_reports WHERE reporter_uid = $1 OR player_uid = $1', [identity.uid]);
     });

@@ -62,6 +62,13 @@ function startRoom(state, now) {
     state.startedTurnAt = now;
 }
 
+async function recordFourPlayerStart(client, code, state) {
+    if (state.status !== 'active') return;
+    await client.query(`INSERT INTO four_player_notifications (code, uid)
+        SELECT $1, uid FROM players WHERE uid = ANY($2::bigint[]) AND discord_id ~ '^[0-9]{16,22}$'
+        ON CONFLICT DO NOTHING`, [code, state.seats]);
+}
+
 async function recordRoomRatings(client, state) {
     const penalty = state.penalizedSeat;
     if (!state.rated || (state.status !== 'finished' && penalty === undefined) || state.ratings) return;
@@ -238,6 +245,7 @@ async function createBotRoom(actor, state, input) {
         startRoom(state, now);
         const code = randomBytes(16).toString('hex');
         await client.query('INSERT INTO four_player_rooms (code, state) VALUES ($1, $2)', [code, state]);
+        await recordFourPlayerStart(client, code, state);
         return view(code, state, actor.uid, now, await roomPlayers(client, state));
     });
 }
@@ -300,6 +308,7 @@ async function matchFourPlayer(actor, input) {
                 state.seats[state.seats.indexOf(null)] = actor.uid;
                 startRoom(state, now);
                 await client.query('UPDATE four_player_rooms SET state = $2 WHERE code = $1', [code, state]);
+                await recordFourPlayerStart(client, code, state);
             }
         } else await client.query('INSERT INTO four_player_rooms (code, state) VALUES ($1, $2)', [code, state]);
         return view(code, state, actor.uid, now, await roomPlayers(client, state));
@@ -327,6 +336,7 @@ async function fourPlayerRoom(code, viewer, input) {
                     if (state.status !== 'waiting') throw new GameError('This room is closed.', 409);
                     state.seats[state.seats.indexOf(null)] = uid;
                     startRoom(state, now);
+                    await recordFourPlayerStart(client, code, state);
                 }
             } else {
                 if (seat < 0) throw new GameError('Join the room first.', 403);
