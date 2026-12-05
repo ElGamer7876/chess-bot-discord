@@ -1209,8 +1209,8 @@ function displayRecent(container, games, emptyText) {
 
 async function updateRecent() {
     try {
-        const games = await api('/api/games');
-        const signature = JSON.stringify(games);
+        const [games, fourGames] = await Promise.all([api('/api/games'), api('/api/me/four-player')]);
+        const signature = JSON.stringify([games, fourGames]);
         if (signature === recentSignature) return;
         recentSignature = signature;
         const active = games.filter(item => item.status === 'active');
@@ -1221,6 +1221,21 @@ async function updateRecent() {
         displayRecent(byId('challenges'), pending, '');
         displayRecent(byId('recent'), games.filter(item => ['finished', 'cancelled'].includes(item.status)), 'You have no completed games yet.');
         displayRecent(byId('daily-recent'), games.filter(item => item.control?.days), 'You have no Daily games yet.');
+        const names = { teams: 'Teams', ffa: 'Free-for-All', bughouse: 'Bughouse' };
+        const fourItems = fourGames.map(game => {
+            const row = document.createElement('li');
+            const link = document.createElement('a');
+            link.href = internalPath('/four-player/' + game.code);
+            link.textContent = (names[game.mode] || game.mode) + ' · ' + game.control;
+            row.append(link, ' · ' + ({ active: 'In progress', waiting: 'Waiting', finished: 'Finished', cancelled: 'Cancelled' }[game.status] || game.status));
+            return row;
+        });
+        if (!fourItems.length) {
+            const empty = document.createElement('li');
+            empty.textContent = 'You have no four-player games yet.';
+            fourItems.push(empty);
+        }
+        byId('recent-four-player').replaceChildren(...fourItems);
     } catch {
         if (recentSignature === undefined) byId('recent').firstElementChild.textContent = 'Could not load your games.';
     }

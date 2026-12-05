@@ -15,7 +15,7 @@ const { leaseDailyNotices, finishDailyNotice } = require('./daily-notices.cjs');
 const { reportFairPlay, scanFairPlayGame, fairPlayReview } = require('./fair-play.mjs');
 const { liveGames } = require('./tv.cjs');
 const { createOpenChallenge, openChallenge, changeOpenChallenge, listedChallenges } = require('./open-challenges.cjs');
-const { createFourPlayer, fourPlayerRoom, listFourPlayer, matchFourPlayer, playBughouseEngineTurn, playFourPlayerEngineTurn, reviewFourPlayerRoom } =
+const { createFourPlayer, fourPlayerRoom, listFourPlayer, recentFourPlayer, matchFourPlayer, playBughouseEngineTurn, playFourPlayerEngineTurn, reviewFourPlayerRoom } =
     require('./four-player.cjs');
 const { renderBoardImage } = require('./board-image.cjs');
 
@@ -181,6 +181,7 @@ app.post('/api/four-player', asyncRoute(async (req, res) => {
     res.status(201).json(await createFourPlayer(await webPlayer(req), req.body || {}));
 }));
 app.get('/api/four-player', asyncRoute(async (_req, res) => res.json(await listFourPlayer())));
+app.get('/api/me/four-player', asyncRoute(async (req, res) => res.json(await recentFourPlayer((await requireSession(req)).uid))));
 app.post('/api/four-player/quick', asyncRoute(async (req, res) => {
     res.json(await matchFourPlayer(await webPlayer(req), req.body || {}));
 }));

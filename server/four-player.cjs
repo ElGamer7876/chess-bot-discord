@@ -244,6 +244,15 @@ async function listFourPlayer() {
         rated: state.rated === true, occupied: state.seats.filter(Boolean).length }));
 }
 
+async function recentFourPlayer(uid) {
+    const { rows } = await db.query(`SELECT code, state FROM four_player_rooms
+        WHERE (state->'seats') ? $1
+        ORDER BY (state->>'status' IN ('active', 'waiting')) DESC,
+            (state->>'createdAt')::bigint DESC LIMIT 25`, [uid]);
+    return rows.map(({ code, state }) => ({ code, mode: state.mode || 'teams', status: state.status,
+        control: state.control, rated: state.rated === true, winner: state.winner, reason: state.reason }));
+}
+
 async function matchFourPlayer(actor, input) {
     if (input.bots === true) throw new GameError('Use Play with bots for a game against the engine.');
     const candidate = roomState(actor, input, true);
@@ -461,5 +470,5 @@ async function reviewFourPlayerRoom(code, viewer, query) {
     };
 }
 
-module.exports = { createFourPlayer, fourPlayerRoom, listFourPlayer, matchFourPlayer, playBughouseEngineTurn,
+module.exports = { createFourPlayer, fourPlayerRoom, listFourPlayer, recentFourPlayer, matchFourPlayer, playBughouseEngineTurn,
     playFourPlayerEngineTurn, reviewFourPlayerRoom };
