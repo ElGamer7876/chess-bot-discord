@@ -69,13 +69,28 @@ async function api(path, body) {
     const headers = {};
     if (auth) headers.Authorization = 'Bearer ' + auth;
     if (body) headers['Content-Type'] = 'application/json';
-    const response = await fetch(path, {
-        method: body ? 'POST' : 'GET', headers, body: body ? JSON.stringify(body) : undefined,
-        signal: AbortSignal.timeout(8000),
-    });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Could not reach the service.');
-    return data;
+    for (let attempt = 0; attempt < 3; attempt++) {
+        let response;
+        try {
+            response = await fetch(path, {
+                method: body ? 'POST' : 'GET', headers, body: body ? JSON.stringify(body) : undefined,
+                signal: AbortSignal.timeout(8000),
+            });
+        } catch (error) {
+            if (body || attempt === 2) throw new Error('Could not reach the service. Please try again.');
+        }
+        if (response) {
+            const isJson = (response.headers.get('content-type') || '').includes('application/json');
+            if (isJson) {
+                const data = await response.json().catch(() => null);
+                if (data !== null && response.ok) return data;
+                if (data !== null && (body || response.status < 500)) throw new Error(data.error || 'Could not reach the service.');
+            }
+            if (body || (response.status < 500 && isJson)) throw new Error('Could not reach the service. Please try again.');
+        }
+        if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 700 * (attempt + 1)));
+    }
+    throw new Error('The service is temporarily unavailable. Please try again.');
 }
 
 function entries(fen) {
