@@ -532,7 +532,7 @@ function setup(secret = configuredSecret()) {
                 return await interaction.editReply(handle + 'Chess UID **' + profile.uid + '**' + (elo ? '\n' + elo : ''));
             }
             if (command === 'continue') {
-                const games = await request('/api/bot/continue', { actor: actor(interaction.user) });
+                const games = await request('/api/bot/continue', { actor: actor(interaction.user), includeFour: true });
                 const names = { teams: 'Teams', ffa: 'Free-for-All', bughouse: 'Bughouse' };
                 const lines = games.slice(0, 8).map(game => game.fourPlayer ?
                     '[' + (names[game.mode] || 'Four-player') + '](' + new URL('/four-player/' + game.code, site).href + ') · ' +

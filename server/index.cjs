@@ -377,7 +377,8 @@ app.post('/api/bot/engine', asyncRoute(async (req, res) => {
 }));
 app.post('/api/bot/continue', asyncRoute(async (req, res) => {
     const profile = await player(db, req.body?.actor);
-    const [games, rooms] = await Promise.all([recentGames(profile.uid), recentFourPlayer(profile.uid)]);
+    const [games, rooms] = await Promise.all([recentGames(profile.uid),
+        req.body?.includeFour === true ? recentFourPlayer(profile.uid) : []]);
     res.json([...games.filter(game => game.status === 'active' || game.status === 'pending'),
         ...rooms.filter(room => room.status === 'active' || room.status === 'waiting').map(room => ({ ...room, fourPlayer: true }))]);
 }));
