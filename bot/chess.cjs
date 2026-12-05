@@ -61,7 +61,10 @@ const data = new SlashCommandBuilder()
         .addSubcommand(command => command.setName('play').setDescription('Find three other players without a room host')
             .addStringOption(teamClock).addStringOption(fourMode).addBooleanOption(teamRated))
         .addSubcommand(command => command.setName('bot').setDescription('Play four-player chess with three engine seats')
-            .addStringOption(teamClock).addStringOption(fourMode).addBooleanOption(teamRated))
+            .addStringOption(teamClock).addStringOption(fourMode).addBooleanOption(teamRated)
+            .addIntegerOption(option => option.setName('elo').setDescription('Custom Elo for a casual game').setMinValue(600).setMaxValue(3190))
+            .addIntegerOption(option => option.setName('minelo').setDescription('Minimum Elo for a casual range').setMinValue(600).setMaxValue(3190))
+            .addIntegerOption(option => option.setName('maxelo').setDescription('Maximum Elo for a casual range').setMinValue(600).setMaxValue(3190)))
         .addSubcommand(command => roomOption(command.setName('join').setDescription('Take an open seat')))
         .addSubcommand(command => roomOption(command.setName('position').setDescription('View the board, turn and clocks')))
         .addSubcommand(command => roomOption(command.setName('leave').setDescription('Leave a waiting room')))
@@ -474,6 +477,11 @@ function setup(secret = configuredSecret()) {
                         actor: player, control: interaction.options.getString('clock') ?? '5+2', quick: command === 'play',
                         mode: interaction.options.getString('mode') ?? (command === 'bot' ? 'bughouse' : 'teams'),
                         bots: command === 'bot',
+                        ...(command === 'bot' && {
+                            customElo: interaction.options.getInteger('elo') ?? undefined,
+                            minElo: interaction.options.getInteger('minelo') ?? undefined,
+                            maxElo: interaction.options.getInteger('maxelo') ?? undefined,
+                        }),
                         rated: interaction.options.getBoolean('rated') ?? false,
                         visibility: command === 'create' && interaction.options.getBoolean('listed') ? 'public' : 'private',
                     });

@@ -169,7 +169,7 @@ async function roomPlayers(client, state) {
 
 async function createFourPlayer(actor, input) {
     const state = roomState(actor, input);
-    if (input.bots === true) return createBotRoom(actor, state, input.engine);
+    if (input.bots === true) return createBotRoom(actor, state, input);
     return transaction(async client => {
         await lockActivePlayer(client, actor.uid);
         const code = randomBytes(16).toString('hex');
@@ -185,12 +185,26 @@ async function lockActivePlayer(client, uid) {
     if (!rowCount) throw new GameError('Sign in with Discord again.', 401);
 }
 
-async function createBotRoom(actor, state, selectedEngine) {
+async function createBotRoom(actor, state, input) {
     const bughouse = state.mode === 'bughouse';
     const engine = bughouse ? { id: 'fairy-stockfish', name: 'Fairy-Stockfish' } : fourPlayerEngines[state.mode];
-    if (selectedEngine !== undefined && selectedEngine !== engine.id) {
+    if (input.engine !== undefined && input.engine !== engine.id) {
         throw new GameError('This mode uses ' + engine.name + '.');
     }
+    const { customElo, minElo, maxElo } = input;
+    const range = minElo !== undefined || maxElo !== undefined;
+    if (customElo !== undefined && (!Number.isInteger(customElo) || customElo < 600 || customElo > 3190)) {
+        throw new GameError('Choose a custom Elo between 600 and 3190.');
+    }
+    if (range && (customElo !== undefined || !Number.isInteger(minElo) || !Number.isInteger(maxElo) ||
+        minElo < 600 || maxElo > 3190 || minElo > maxElo)) {
+        throw new GameError('Choose a minimum and maximum Elo between 600 and 3190.');
+    }
+    if (state.rated && (customElo !== undefined || range)) {
+        throw new GameError('Rated games use a matched opponent.');
+    }
+    const strength = range ? 'range:' + minElo + ':' + maxElo :
+        customElo !== undefined ? 'custom:' + customElo : 'matched';
     if (!(bughouse ? engineAvailable('bughouse') : fourPlayerEngineAvailable(state.mode))) {
         throw new GameError('The engine for this mode is temporarily unavailable.', 503);
     }
@@ -204,7 +218,12 @@ async function createBotRoom(actor, state, selectedEngine) {
             AND state->>'mode' = $2 AND state->>'control' = $3 AND (state->>'rated')::boolean = $4
             AND state->>'visibility' = $5 FOR UPDATE`, [actor.uid, state.mode, state.control, state.rated, state.visibility]);
         for (const room of existing.rows) {
-            if (!expire(room.state, now)) return view(room.code, room.state, actor.uid, now, await roomPlayers(client, room.state));
+            if (!expire(room.state, now)) {
+                if ((room.state.engine.strength || 'matched') === strength) {
+                    return view(room.code, room.state, actor.uid, now, await roomPlayers(client, room.state));
+                }
+                continue;
+            }
             await recordRoomRatings(client, room.state);
             await client.query('UPDATE four_player_rooms SET state = $2 WHERE code = $1', [room.code, room.state]);
         }
@@ -213,7 +232,8 @@ async function createBotRoom(actor, state, selectedEngine) {
             ORDER BY seat ON CONFLICT (discord_id) DO UPDATE SET name = EXCLUDED.name RETURNING uid`, [state.mode, engine.name]);
         const rating = await client.query('SELECT elo FROM four_player_ratings WHERE uid = $1 AND control = $2', [actor.uid, ratingPool(state)]);
         const uids = bots.map(bot => bot.uid);
-        state.engine = { id: engine.id, uids, elo: rating.rows[0]?.elo ?? 1500, lastAt: now };
+        const elo = range ? randomInt(minElo, maxElo + 1) : customElo ?? rating.rows[0]?.elo ?? 1500;
+        state.engine = { id: engine.id, uids, elo, strength, lastAt: now };
         state.seats = [actor.uid, ...uids];
         startRoom(state, now);
         const code = randomBytes(16).toString('hex');

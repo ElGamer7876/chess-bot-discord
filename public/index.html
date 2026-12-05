@@ -9,7 +9,7 @@
     <script src="/theme.js?v=3"></script>
     <link rel="stylesheet" href="/styles.css?v=21">
     <link rel="stylesheet" href="/generated/board.css">
-    <script type="module" src="/app.js?v=42"></script>
+    <script type="module" src="/app.js?v=43"></script>
 </head>
 <body>
     <header class="top" id="top">
@@ -451,6 +451,13 @@
                     <select id="four-player-mode"><option value="casual">Casual</option><option value="rated">Rated</option></select>
                     <label for="four-player-visibility">Invited room visibility</label>
                     <select id="four-player-visibility"><option value="private">Private</option><option value="public">Public</option></select>
+                    <label for="four-player-bot-level">Bot strength</label>
+                    <select id="four-player-bot-level"><option value="matched">Match my Elo</option><option value="custom">Custom Elo · Casual</option><option value="range">Elo range · Casual</option></select>
+                    <label id="four-player-bot-custom" hidden>Bot Elo <input type="number" id="four-player-bot-elo" min="600" max="3190" value="1500"></label>
+                    <div id="four-player-bot-range" class="form-row" hidden>
+                        <label>Minimum Elo <input type="number" id="four-player-bot-min" min="600" max="3190" value="1200"></label>
+                        <label>Maximum Elo <input type="number" id="four-player-bot-max" min="600" max="3190" value="1800"></label>
+                    </div>
                     <button type="submit" value="quick">Play</button>
                     <button type="submit" value="create">Create room</button>
                     <button type="submit" value="bots">Play with bots</button>

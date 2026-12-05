@@ -358,8 +358,18 @@ export function createFourPlayer({ api, navigate, signedIn, embedded, boardLibra
     byId('create').addEventListener('submit', event => {
         event.preventDefault();
         const type = event.submitter?.value;
+        const level = byId('bot-level').value;
         void action({ control: byId('control').value, rated: byId('mode').value === 'rated',
-            visibility: byId('visibility').value, mode: byId('rules').value, bots: type === 'bots' }, type === 'quick');
+            visibility: byId('visibility').value, mode: byId('rules').value, bots: type === 'bots',
+            customElo: type === 'bots' && level === 'custom' ? byId('bot-elo').valueAsNumber : undefined,
+            minElo: type === 'bots' && level === 'range' ? byId('bot-min').valueAsNumber : undefined,
+            maxElo: type === 'bots' && level === 'range' ? byId('bot-max').valueAsNumber : undefined }, type === 'quick');
+    });
+    byId('bot-level').addEventListener('change', () => {
+        const level = byId('bot-level').value;
+        byId('bot-custom').hidden = level !== 'custom';
+        byId('bot-range').hidden = level !== 'range';
+        if (level !== 'matched') byId('mode').value = 'casual';
     });
     byId('review-first').addEventListener('click', () => reviewPosition(state.firstReviewPly ?? 0));
     byId('review-previous').addEventListener('click', () => reviewPosition(reviewPly() - 1));
