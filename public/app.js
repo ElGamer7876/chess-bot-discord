@@ -617,7 +617,8 @@ async function showLeaderboard() {
     message.textContent = 'Loading ratings…';
     try {
         const mode = byId('leaderboard-mode').value;
-        const players = await api('/api/leaderboard?mode=' + encodeURIComponent(mode));
+        const variant = byId('leaderboard-variant').value;
+        const players = await api('/api/leaderboard?mode=' + encodeURIComponent(mode) + '&variant=' + encodeURIComponent(variant));
         if (request !== leaderboardRequest || !leaderboardPath.test(location.pathname)) return;
         const rows = players.map(player => {
             const row = document.createElement('tr');
@@ -1495,6 +1496,14 @@ async function initialize() {
     });
     byId('cancel-staged-move').addEventListener('click', clearStagedMove);
     byId('leaderboard-mode').addEventListener('change', showLeaderboard);
+    byId('leaderboard-variant').addEventListener('change', event => {
+        const standard = event.target.value === 'standard';
+        byId('leaderboard-mode').replaceChildren(...(standard ?
+            [['bullet', 'Bullet'], ['blitz', 'Blitz'], ['rapid', 'Rapid'], ['classical', 'Classical'], ['daily', 'Daily']] :
+            [['3+2', '3+2'], ['5+2', '5+2'], ['10+5', '10+5']]).map(([value, label]) => new Option(label, value)));
+        byId('leaderboard-mode').value = standard ? 'rapid' : '5+2';
+        void showLeaderboard();
+    });
     byId('premove-cancel').addEventListener('click', clearPremove);
     byId('close-game-notice').addEventListener('click', () => { byId('game-notice').hidden = true; });
     byId('game-notice-link').addEventListener('click', () => { byId('game-notice').hidden = true; });

@@ -9,7 +9,7 @@
     <script src="/theme.js?v=3"></script>
     <link rel="stylesheet" href="/styles.css?v=21">
     <link rel="stylesheet" href="/generated/board.css">
-    <script type="module" src="/app.js?v=44"></script>
+    <script type="module" src="/app.js?v=45"></script>
 </head>
 <body>
     <header class="top" id="top">
@@ -660,6 +660,8 @@
         </section>
         <section id="leaderboard" class="panel leaderboard" aria-labelledby="leaderboard-heading" hidden>
             <h1 id="leaderboard-heading">Leaderboard</h1>
+            <label for="leaderboard-variant">Game</label>
+            <select id="leaderboard-variant"><option value="standard">Standard</option><option value="teams">Four-player Teams</option><option value="ffa">Free-for-All</option><option value="bughouse">Bughouse</option></select>
             <label for="leaderboard-mode">Time category</label>
             <select id="leaderboard-mode">
                 <option value="bullet">Bullet</option><option value="blitz">Blitz</option>

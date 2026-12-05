@@ -174,7 +174,7 @@ function safeReturn(path) {
 
 app.get('/api/config', (_req, res) => res.json({ clientId }));
 app.get('/api/tv', asyncRoute(async (req, res) => res.json(await liveGames(req.query.mode))));
-app.get('/api/leaderboard', asyncRoute(async (req, res) => res.json(await leaderboard(req.query.mode))));
+app.get('/api/leaderboard', asyncRoute(async (req, res) => res.json(await leaderboard(req.query.mode, req.query.variant))));
 app.get('/api/lobby', asyncRoute(async (req, res) => res.json({ modes: await lobbyCounts(req.query.variant), engine: engineAvailable(req.query.variant) })));
 app.get('/api/engine/status', (req, res) => res.json(engineStatus(req.query.variant)));
 app.post('/api/four-player', asyncRoute(async (req, res) => {
