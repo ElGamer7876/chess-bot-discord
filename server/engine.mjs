@@ -12,40 +12,74 @@ const { db, transaction, createGame, getLocked, saveGame, readGame } = store;
 
 const binary = process.env.CHESS_ENGINE_PATH || '/srv/apps/chess-bot/engine/stockfish';
 const fairyBinary = process.env.CHESS_FAIRY_ENGINE_PATH || '/srv/apps/chess-bot/engine/fairy-stockfish';
+const duckBinary = process.env.CHESS_DUCK_ENGINE_PATH || '/srv/apps/chess-bot/engine/wakwak';
+const fairyDuckBinary = process.env.CHESS_FAIRY_DUCK_ENGINE_PATH || '/srv/apps/chess-bot/engine/fairy-stockfish-duck';
+const engines = {
+    stockfish19: { name: 'Stockfish 19', identity: /^id name Stockfish 19$/, path: binary },
+    'fairy-stockfish': { name: 'Fairy-Stockfish', identity: /^id name Fairy-Stockfish\b/i, path: fairyBinary },
+    wakwak: { name: 'WakWak', identity: /^id name WakWak\b/i, path: duckBinary },
+};
+const engineProbes = new Map();
 let busy = false;
-let fairySupport;
 
 function advertisedVariants(line) {
     return line.split(' var ').slice(1);
 }
 
-function engineAvailable(variant = 'standard') {
-    if (!Object.hasOwn(variants, variant)) return false;
+function legacyEngine(variant) {
+    return fairyVariants[variant] ? 'fairy-stockfish' : 'stockfish19';
+}
+
+function primaryEngine(variant) {
+    return variant === 'duck' ? 'wakwak' : legacyEngine(variant);
+}
+
+function enginePath(variant, id) {
+    if (variant === 'duck' && id === 'fairy-stockfish') return fairyDuckBinary;
+    return engines[id].path;
+}
+
+function engineAvailable(variant = 'standard', id = primaryEngine(variant)) {
+    if (!Object.hasOwn(variants, variant) ||
+        (id !== primaryEngine(variant) && id !== legacyEngine(variant))) return false;
     try {
-        const fairy = fairyVariants[variant];
-        accessSync(fairy ? fairyBinary : binary, constants.X_OK);
-        if (!fairy) return true;
-        const modified = statSync(fairyBinary).mtimeMs;
-        if (fairySupport?.modified !== modified) {
-            const probe = spawnSync(fairyBinary, [], { input: 'uci\nquit\n', encoding: 'utf8', timeout: 2000, windowsHide: true });
+        const path = enginePath(variant, id);
+        accessSync(path, constants.X_OK);
+        if (id === 'stockfish19') return true;
+        const { ino, mtimeMs } = statSync(path);
+        const previous = engineProbes.get(path);
+        if (previous?.ino !== ino || previous?.mtimeMs !== mtimeMs) {
+            const probe = spawnSync(path, [], { input: 'uci\nquit\n', encoding: 'utf8', timeout: 2000, windowsHide: true });
             const lines = probe.stdout?.split(/\r?\n/) || [];
             const option = lines.find(line => line.startsWith('option name UCI_Variant '));
-            if (probe.status !== 0 || !option || !lines.some(line => /^id name Fairy-Stockfish\b/i.test(line))) return false;
-            fairySupport = { modified, names: new Set(advertisedVariants(option)) };
+            const verified = probe.status === 0 && lines.some(line => engines[id].identity.test(line));
+            engineProbes.set(path, { ino, mtimeMs, names: new Set(verified && option ? advertisedVariants(option) : []) });
         }
-        return fairySupport.names.has(fairy);
+        return engineProbes.get(path).names.has(fairyVariants[variant]);
     } catch {
         return false;
     }
 }
 
-function search(fen, elo, ms, variant = 'standard') {
-    if (!engineAvailable(variant)) throw new GameError('The engine for this variant is temporarily unavailable.', 503);
-    if (busy) throw new GameError('Stockfish is busy. Please try again shortly.', 503);
+function engineStatus(variant = 'standard') {
+    if (!Object.hasOwn(variants, variant)) return { available: false, primary: null, alternatives: [] };
+    const id = primaryEngine(variant);
+    const additional = legacyEngine(variant);
+    return {
+        available: engineAvailable(variant, id),
+        primary: { id, name: engines[id].name },
+        alternatives: additional !== id && engineAvailable(variant, additional)
+            ? [{ id: additional, name: engines[additional].name }] : [],
+    };
+}
+
+function search(fen, elo, ms, variant = 'standard', id = primaryEngine(variant)) {
+    if (!engineAvailable(variant, id)) throw new GameError('The selected engine is temporarily unavailable.', 503);
+    if (busy) throw new GameError('The chess engine is busy. Please try again shortly.', 503);
     busy = true;
     return new Promise((resolve, reject) => {
-        const fairy = fairyVariants[variant];
-        const engine = spawn(fairy ? fairyBinary : binary, [], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+        const rules = fairyVariants[variant];
+        const engine = spawn(enginePath(variant, id), [], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
         const lines = createInterface({ input: engine.stdout });
         let completed = false;
         let evaluation = null;
@@ -63,24 +97,27 @@ function search(fen, elo, ms, variant = 'standard') {
             if (error) reject(error);
             else resolve(result);
         };
-        const timeout = setTimeout(() => finish(new GameError('Stockfish did not respond in time.', 503)), 6000);
-        engine.on('error', () => finish(new GameError('Stockfish could not start.', 503)));
-        engine.stdin.on('error', () => finish(new GameError('Stockfish could not receive the position.', 503)));
-        engine.on('close', () => finish(new GameError('Stockfish did not finish the search.', 503)));
+        const timeout = setTimeout(() => finish(new GameError('The engine did not respond in time.', 503)), 6000);
+        engine.on('error', () => finish(new GameError('The engine could not start.', 503)));
+        engine.stdin.on('error', () => finish(new GameError('The engine could not receive the position.', 503)));
+        engine.on('close', () => finish(new GameError('The engine did not finish the search.', 503)));
         lines.on('line', line => {
-            if (fairy ? /^id name Fairy-Stockfish\b/i.test(line) : line === 'id name Stockfish 19') verified = true;
-            if (fairy && line.startsWith('option name UCI_Variant ')) {
-                supported = advertisedVariants(line).includes(fairy);
+            if (engines[id].identity.test(line)) verified = true;
+            if (rules && line.startsWith('option name UCI_Variant ')) {
+                supported = advertisedVariants(line).includes(rules);
             }
             const eloLimits = /^option name UCI_Elo type spin default \d+ min (\d+) max (\d+)$/.exec(line);
             if (eloLimits) strength = eloLimits.slice(1).map(Number);
             if (line === 'uciok') {
-                if (!verified || (fairy && !supported)) return finish(new GameError('The installed engine does not support this variant.', 503));
+                if (!verified || (rules && !supported)) return finish(new GameError('The installed engine does not support this variant.', 503));
                 send('setoption name Threads value 1');
                 send('setoption name Hash value 16');
-                if (fairy) send('setoption name UCI_Variant value ' + fairy);
+                if (rules) send('setoption name UCI_Variant value ' + rules);
                 if (variant === 'chess960') send('setoption name UCI_Chess960 value true');
-                if (elo !== undefined && strength && elo >= strength[0]) {
+                if (id === 'wakwak') {
+                    send('setoption name UseDumbInterface value true');
+                    if (elo !== undefined) send('setoption name Strength value ' + Math.round(-20 + 40 * (elo - 600) / 2590));
+                } else if (elo !== undefined && strength && elo >= strength[0]) {
                     send('setoption name UCI_LimitStrength value true');
                     send('setoption name UCI_Elo value ' + Math.min(strength[1], elo));
                 } else if (elo !== undefined) {
@@ -116,7 +153,6 @@ function fairPlayProbe(fen) {
 async function botGame(actor, input = {}) {
     const variant = input.variant ?? 'standard';
     if (!Object.hasOwn(variants, variant)) throw new GameError('Choose a supported chess variant.');
-    if (!engineAvailable(variant)) throw new GameError('The engine for this variant is temporarily unavailable.', 503);
     const control = timeControl(input);
     const { customElo, minElo, maxElo } = input;
     if (customElo !== undefined && (!Number.isInteger(customElo) || customElo < 600 || customElo > 3190)) {
@@ -125,20 +161,27 @@ async function botGame(actor, input = {}) {
     const range = minElo !== undefined || maxElo !== undefined;
     if (range && (customElo !== undefined || !Number.isInteger(minElo) || !Number.isInteger(maxElo) ||
         minElo < 600 || maxElo > 3190 || minElo > maxElo)) {
-        throw new GameError('Choose a minimum and maximum Stockfish Elo between 600 and 3190.');
+        throw new GameError('Choose a minimum and maximum Elo between 600 and 3190.');
     }
     const rated = customElo === undefined && !range && input.rated === true;
+    const id = input.engine ?? primaryEngine(variant);
+    if (input.rated === true && id !== primaryEngine(variant)) {
+        throw new GameError('Rated games use the primary engine for their variant.');
+    }
+    if (id !== primaryEngine(variant) && id !== legacyEngine(variant)) {
+        throw new GameError('Choose an engine that supports this variant.');
+    }
+    if (!engineAvailable(variant, id)) throw new GameError('The selected engine is temporarily unavailable.', 503);
     return transaction(async client => {
         const { rows } = variant === 'standard' ?
             await client.query('SELECT elo FROM player_ratings WHERE uid = $1 AND category = $2', [actor.uid, control.category]) :
             await client.query('SELECT elo FROM variant_ratings WHERE uid = $1 AND category = $2 AND variant = $3', [actor.uid, control.category, variant]);
         const elo = range ? randomInt(minElo, maxElo + 1) : customElo ?? rows[0]?.elo ?? 1500;
-        const engineName = fairyVariants[variant] ? 'Fairy-Stockfish' : 'Stockfish 19';
-        const engineId = fairyVariants[variant] ? 'engine:fairy-stockfish' : 'engine:stockfish19';
-        await client.query('INSERT INTO players (discord_id, name) VALUES ($1, $2) ON CONFLICT (discord_id) DO NOTHING', [engineId, engineName]);
+        const engineId = 'engine:' + id;
+        await client.query('INSERT INTO players (discord_id, name) VALUES ($1, $2) ON CONFLICT (discord_id) DO NOTHING', [engineId, engines[id].name]);
         const engine = (await client.query('SELECT uid FROM players WHERE discord_id = $1', [engineId])).rows[0];
         const game = await createGame(client, actor.uid, engine.uid, control, {
-            rated, variant, color: input.color ?? 'random', active: true, engine: { uid: engine.uid, elo },
+            rated, variant, color: input.color ?? 'random', active: true, engine: { uid: engine.uid, elo, id },
         });
         return snapshot(game, Date.now());
     });
@@ -146,18 +189,23 @@ async function botGame(actor, input = {}) {
 
 async function playEngineTurn() {
     if (busy) return;
-    const enabled = Object.keys(variants).filter(engineAvailable);
+    const enabled = Object.keys(variants).flatMap(variant =>
+        [...new Set([primaryEngine(variant), legacyEngine(variant)])]
+            .filter(id => engineAvailable(variant, id)).map(id => variant + ':' + id));
     if (!enabled.length) return;
-    const { rows } = await db.query(`SELECT id, state FROM games WHERE state->>'status' = 'active' AND state ? 'engine'
+    const { rows } = await db.query(`SELECT games.id, state FROM games JOIN players
+        ON players.uid = (state->'engine'->>'uid')::bigint
+        WHERE state->>'status' = 'active' AND state ? 'engine'
         AND state->'engine'->>'uid' = (CASE WHEN jsonb_array_length(state->'history') % 2 = 0 THEN white_uid ELSE black_uid END)::text
-        AND COALESCE(state->>'variant', 'standard') = ANY($1::text[])
+        AND (COALESCE(state->>'variant', 'standard') || ':' ||
+            COALESCE(state->'engine'->>'id', split_part(players.discord_id, ':', 2))) = ANY($1::text[])
         ORDER BY (state->>'startedAt')::bigint LIMIT 1`, [enabled]);
     if (!rows[0]) return;
     const { id, state } = rows[0];
     if (busy) return;
     const variant = state.variant || 'standard';
     const { chess } = position(state);
-    const response = await search(engineFen(chess, variant), state.engine.elo, 180, variant);
+    const response = await search(engineFen(chess, variant), state.engine.elo, 180, variant, state.engine.id ?? legacyEngine(variant));
     const move = legalEngineMove(chess, variant, response.move);
     if (!move) return;
     await transaction(async client => {
@@ -201,4 +249,4 @@ function analyzePosition(fen, variant = 'standard', duck) {
     return analyzeChess(chess, variant);
 }
 
-export { engineAvailable, botGame, playEngineTurn, analyzeGame, analyzePosition, fairPlayProbe };
+export { engineAvailable, engineStatus, botGame, playEngineTurn, analyzeGame, analyzePosition, fairPlayProbe };

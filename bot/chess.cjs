@@ -41,10 +41,12 @@ const data = new SlashCommandBuilder()
         .addBooleanOption(option => option.setName('rated').setDescription('Update each player’s Elo after the game'))
         .addStringOption(variantOption)
         .addStringOption(colorOption))
-    .addSubcommand(command => command.setName('bot').setDescription('Play a chess variant against Stockfish')
+    .addSubcommand(command => command.setName('bot').setDescription('Play with a chess bot')
         .addStringOption(paceOption)
         .addStringOption(variantOption)
         .addBooleanOption(option => option.setName('rated').setDescription('Update your Elo against a matched opponent'))
+        .addStringOption(option => option.setName('engine').setDescription('Alternative Duck Chess engine for casual games')
+            .addChoices({ name: 'Fairy-Stockfish', value: 'fairy-stockfish' }))
         .addIntegerOption(option => option.setName('elo').setDescription('Custom Elo for a casual game').setMinValue(600).setMaxValue(3190))
         .addIntegerOption(option => option.setName('minelo').setDescription('Minimum Elo for a casual range').setMinValue(600).setMaxValue(3190))
         .addIntegerOption(option => option.setName('maxelo').setDescription('Maximum Elo for a casual range').setMinValue(600).setMaxValue(3190))
@@ -545,6 +547,7 @@ function setup(secret = configuredSecret()) {
                     rated: interaction.options.getBoolean('rated') ?? true,
                     color: interaction.options.getString('color') ?? 'random',
                     customElo: interaction.options.getInteger('elo') ?? undefined,
+                    engine: interaction.options.getString('engine') ?? undefined,
                     minElo: interaction.options.getInteger('minelo') ?? undefined,
                     maxElo: interaction.options.getInteger('maxelo') ?? undefined,
                 });

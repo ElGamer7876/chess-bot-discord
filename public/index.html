@@ -9,7 +9,7 @@
     <script src="/theme.js?v=3"></script>
     <link rel="stylesheet" href="/styles.css?v=17">
     <link rel="stylesheet" href="/generated/board.css">
-    <script type="module" src="/app.js?v=32"></script>
+    <script type="module" src="/app.js?v=33"></script>
 </head>
 <body>
     <header class="top" id="top">
@@ -123,7 +123,7 @@
                 <div class="play-actions" role="group" aria-label="Start a game">
                     <button type="button" id="new-open-game" aria-controls="challenge-panel" aria-expanded="false">Create a game</button>
                     <button type="button" id="new-friend-game" class="icon-action" aria-controls="challenge-panel" aria-expanded="false"><svg class="action-icon" aria-hidden="true"><use href="/assets/actions.svg#challenge"/></svg>Challenge a friend</button>
-                    <button type="button" id="new-engine-game" aria-controls="engine-panel" aria-expanded="false">Play against Stockfish</button>
+                    <button type="button" id="new-engine-game" aria-controls="engine-panel" aria-expanded="false">Play with bot</button>
                 </div>
                 <section class="panel" id="sign-in-panel">
                     <a class="primary" id="login" href="/auth/login">Sign in with Discord</a>
@@ -189,7 +189,7 @@
                     </form>
                 </section>
                 <section class="panel" id="engine-panel" hidden>
-                    <h2>Play against Stockfish</h2>
+                    <h2>Play with bot</h2>
                     <p id="engine-availability" role="status" hidden></p>
                     <form id="engine-game">
                         <label for="engine-variant">Variant</label>
@@ -203,10 +203,14 @@
                             <input id="engine-elo" type="number" min="600" max="3190" value="1500" disabled required>
                         </div>
                         <div class="form-row" id="engine-range-field" hidden>
-                            <label>Minimum Stockfish Elo<input id="engine-min-elo" type="number" min="600" max="3190" value="1200" disabled required></label>
-                            <label>Maximum Stockfish Elo<input id="engine-max-elo" type="number" min="600" max="3190" value="1800" disabled required></label>
+                            <label>Minimum Elo<input id="engine-min-elo" type="number" min="600" max="3190" value="1200" disabled required></label>
+                            <label>Maximum Elo<input id="engine-max-elo" type="number" min="600" max="3190" value="1800" disabled required></label>
                         </div>
                         <label id="engine-rated-field"><input id="engine-rated" type="checkbox" checked> Rated</label>
+                        <div id="engine-choice-field" hidden>
+                            <label for="engine-choice">Engine</label>
+                            <select id="engine-choice" disabled></select>
+                        </div>
                         <div id="engine-color-field" hidden>
                             <label for="engine-color">Play as</label>
                             <select id="engine-color"><option value="random">Either color</option><option value="white">White</option><option value="black">Black</option></select>
@@ -565,7 +569,7 @@
                 <p id="import-move-feedback" role="status"></p>
                 <ol id="import-history" aria-label="Current move line"></ol>
                 <div id="import-analysis" hidden>
-                    <button id="import-analyze" type="button">Analyze position with Stockfish</button>
+                    <button id="import-analyze" type="button">Analyze position</button>
                     <p id="import-analysis-result" role="status"></p>
                 </div>
                 <div id="import-continuations" hidden>

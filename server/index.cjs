@@ -8,7 +8,7 @@ const { SOUND_PACK_TYPE, MAX_PACK_BYTES, parsePack, validatePack, packFilename }
 const { listSoundPacks, soundPack, publishSoundPack, setSoundPackVisibility } = require('./sounds.cjs');
 const { lobbyCounts, lobbyAction } = require('./lobby.cjs');
 const { readChat, postChat } = require('./chat.cjs');
-const { engineAvailable, botGame, playEngineTurn, analyzeGame, analyzePosition } = require('./engine.mjs');
+const { engineAvailable, engineStatus, botGame, playEngineTurn, analyzeGame, analyzePosition } = require('./engine.mjs');
 const { nextPuzzle, tryPuzzle } = require('./puzzles.mjs');
 const { webNotices, readNotice, leaseDiscordNotices, finishDiscordNotice } = require('./notifications.cjs');
 const { leaseDailyNotices, finishDailyNotice } = require('./daily-notices.cjs');
@@ -175,7 +175,7 @@ app.get('/api/config', (_req, res) => res.json({ clientId }));
 app.get('/api/tv', asyncRoute(async (req, res) => res.json(await liveGames(req.query.mode))));
 app.get('/api/leaderboard', asyncRoute(async (req, res) => res.json(await leaderboard(req.query.mode))));
 app.get('/api/lobby', asyncRoute(async (req, res) => res.json({ modes: await lobbyCounts(req.query.variant), engine: engineAvailable(req.query.variant) })));
-app.get('/api/engine/status', (req, res) => res.json({ available: engineAvailable(req.query.variant) }));
+app.get('/api/engine/status', (req, res) => res.json(engineStatus(req.query.variant)));
 app.post('/api/four-player', asyncRoute(async (req, res) => {
     res.status(201).json(await createFourPlayer(await webPlayer(req), req.body || {}));
 }));

@@ -7,6 +7,7 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
     let inLobby = false;
     let queueBusy = false;
     let ready = false;
+    let engineStatus;
     let engineBusy = false;
     let currentGame;
     let lastChat = '';
@@ -47,13 +48,14 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
     async function updateEngine() {
         const selected = byId('engine-variant').value;
         try {
-            const { available } = await api('/api/engine/status?variant=' + encodeURIComponent(selected));
+            const status = await api('/api/engine/status?variant=' + encodeURIComponent(selected));
             if (byId('engine-variant').value !== selected) return;
-            ready = available;
-            showEngineAvailability(ready ? '' : 'The engine for this variant is temporarily unavailable.');
+            engineStatus = status;
+            syncEngine();
         } catch {
             if (byId('engine-variant').value !== selected) return;
-            ready = false;
+            engineStatus = undefined;
+            syncEngine();
             showEngineAvailability('Could not reach the engine. Trying again…');
         }
     }
@@ -116,13 +118,8 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
     engineModes.replaceChildren(...Array.from(byId('challenge-pace').options)
         .filter(option => !['custom', 'custom-daily', 'untimed'].includes(option.value)).map(option => option.cloneNode(true)));
     const engineForm = byId('engine-game');
-    byId('engine-variant').addEventListener('change', () => {
-        ready = false;
-        showEngineAvailability();
-        void updateEngine();
-    });
-    byId('new-engine-game').addEventListener('click', () => { void updateEngine(); });
-    void updateEngine();
+    const engineChoice = byId('engine-choice');
+    const isRated = () => byId('engine-level').value === 'matched' && byId('engine-rated').checked;
     const syncEngine = () => {
         const level = byId('engine-level').value;
         const custom = level === 'custom';
@@ -132,8 +129,30 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
         byId('engine-range-field').hidden = !range;
         byId('engine-min-elo').disabled = byId('engine-max-elo').disabled = !range;
         byId('engine-rated-field').hidden = level !== 'matched';
-        byId('engine-color-field').hidden = level === 'matched' && byId('engine-rated').checked;
+        byId('engine-color-field').hidden = isRated();
+        const alternatives = engineStatus?.alternatives || [];
+        const canChoose = !isRated() && alternatives.length > 0;
+        const previous = engineChoice.value;
+        const primary = engineStatus?.primary;
+        byId('engine-choice-field').hidden = !canChoose;
+        engineChoice.disabled = !canChoose;
+        const options = canChoose ? [...(engineStatus.available ? [{ ...primary, id: '' }] : []), ...alternatives] : [];
+        if (Array.from(engineChoice.options, option => option.value).join(',') !== options.map(option => option.id).join(',')) {
+            engineChoice.replaceChildren(...options.map(option => new Option(option.name, option.id)));
+            if (options.some(option => option.id === previous)) engineChoice.value = previous;
+        }
+        ready = Boolean(engineStatus?.available || canChoose);
+        showEngineAvailability(ready
+            ? (canChoose ? '' : primary.name + (isRated() ? ' · Rated' : ''))
+            : (engineStatus ? 'The engine for this variant is temporarily unavailable.' : ''));
     };
+    byId('engine-variant').addEventListener('change', () => {
+        engineStatus = undefined;
+        syncEngine();
+        void updateEngine();
+    });
+    byId('new-engine-game').addEventListener('click', () => { void updateEngine(); });
+    void updateEngine();
     engineForm.addEventListener('change', syncEngine);
     engineForm.addEventListener('submit', async event => {
         event.preventDefault();
@@ -147,7 +166,8 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
             const config = {
                 preset: engineModes.value,
                 variant: byId('engine-variant').value,
-                rated: level === 'matched' && byId('engine-rated').checked,
+                rated: isRated(),
+                engine: engineChoice.disabled ? undefined : engineChoice.value || undefined,
                 color: byId('engine-color').value,
                 customElo: level === 'custom' ? byId('engine-elo').valueAsNumber : undefined,
                 minElo: level === 'range' ? byId('engine-min-elo').valueAsNumber : undefined,
@@ -214,7 +234,7 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
         const result = byId('analysis-result');
         const ply = reviewPly ?? game.history.length;
         button.disabled = true;
-        result.textContent = 'Analyzing with Stockfish…';
+        result.textContent = 'Analyzing position…';
         try {
             const response = await api('/api/games/' + game.id + '/analysis?ply=' + ply);
             if (currentGame !== game.id) return;

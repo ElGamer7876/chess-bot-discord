@@ -41,7 +41,9 @@ Shatranj and Chaturanga use ferzes and alfils in place of queens and bishops. Bo
 
 Select **Bughouse** in 4 Player Chess to play on two boards. Captures supply your partner's reserve on the other board. You can drop a piece with the reserve controls, with notation like `N@f3`, or with `/chess fourplayer drop` in Discord. Each board has its own clocks, and the first unblockable checkmate or timeout decides the match. Bughouse has a separate rated pool and supports public, private, and quick-pairing rooms.
 
-**Play against Stockfish** and `/chess bot` accept a two-player variant. Standard and Chess960 use Stockfish 19. Other variants use [Fairy-Stockfish](https://github.com/fairy-stockfish/Fairy-Stockfish) when the installed build advertises the corresponding UCI ruleset. Set `CHESS_FAIRY_ENGINE_PATH` to the Fairy-Stockfish executable. In matched rated games the engine enters with the player's current rating for that variant and clock category. A user-selected rating or range keeps the game casual. The submitted ratings in custom matches are strength targets and are bounded by the engine's advertised capabilities.
+**Play with bot** and `/chess bot` accept a two-player variant. Standard and Chess960 use Stockfish 19. Duck Chess uses [WakWak v1.0.0](https://github.com/Silverrzz/wakwak/releases/tag/v1.0.0) (AGPL-3.0), with [Fairy-Stockfish](https://github.com/fairy-stockfish/Fairy-Stockfish) as a casual option when its Duck build is installed. Fairy-Stockfish supplies the other two-player variants when it advertises the corresponding UCI ruleset. The server fixes the engine when it creates a game. Rated games always use the variant's primary engine with the player's current Elo for that variant and time control. Engine strength is an estimate. A selected Elo or range keeps the game casual.
+
+Set `CHESS_DUCK_ENGINE_PATH` to a WakWak UCI executable. The Linux release requires AVX2, or an emulator that provides it. For the optional Duck engine, build Fairy-Stockfish with `all=yes` and point `CHESS_FAIRY_DUCK_ENGINE_PATH` to that executable. `CHESS_FAIRY_ENGINE_PATH` configures Fairy-Stockfish for the other variants.
 
 In Discord, position and move commands include an image of the board with the latest move highlighted. Use **Play move** beneath the image to enter a move without leaving Discord. Bughouse shows both boards and accepts a reserve drop such as `N@f3`.
 
@@ -77,7 +79,7 @@ Fair play reports can be filed by participants in human games. The service keeps
 
 The public **Leaderboard** shows up to 50 players by Elo for each time category. Players appear after completing a rated game if their profile is public. Integrations can read it without signing in at `GET /api/leaderboard?mode=blitz`.
 
-In **Pairing options**, set the rated or casual mode and an optional opponent Elo range, then pick a time control. Each player’s range must allow the other player. Under **Play against Stockfish**, specify a minimum and maximum Elo or use `/chess bot minelo:1200 maxelo:1800`. The engine picks a value from the range once per game and that game is casual.
+In **Pairing options**, set the rated or casual mode and an optional opponent Elo range, then pick a time control. Each player’s range must allow the other player. Under **Play with bot**, specify a minimum and maximum Elo or use `/chess bot minelo:1200 maxelo:1800`. The engine picks a value from the range once per game and that game is casual.
 
 Signed-in players can open another player’s profile to see their record against that opponent by time category and review up to ten recent matchups.
 
