@@ -170,9 +170,19 @@ async function roomPlayers(client, state) {
 async function createFourPlayer(actor, input) {
     const state = roomState(actor, input);
     if (input.bots === true) return createBotRoom(actor, state, input.engine);
-    const code = randomBytes(16).toString('hex');
-    await db.query('INSERT INTO four_player_rooms (code, state) VALUES ($1, $2)', [code, state]);
-    return view(code, state, actor.uid, state.createdAt, await roomPlayers(db, state));
+    return transaction(async client => {
+        await lockActivePlayer(client, actor.uid);
+        const code = randomBytes(16).toString('hex');
+        await client.query('INSERT INTO four_player_rooms (code, state) VALUES ($1, $2)', [code, state]);
+        return view(code, state, actor.uid, state.createdAt, await roomPlayers(client, state));
+    });
+}
+
+async function lockActivePlayer(client, uid) {
+    await client.query('SELECT pg_advisory_xact_lock(2, 1)');
+    const { rowCount } = await client.query(`SELECT uid FROM players
+        WHERE uid = $1 AND discord_id NOT LIKE 'deleted:%' AND discord_id NOT LIKE 'engine:%'`, [uid]);
+    if (!rowCount) throw new GameError('Sign in with Discord again.', 401);
 }
 
 async function createBotRoom(actor, state, selectedEngine) {
@@ -186,6 +196,7 @@ async function createBotRoom(actor, state, selectedEngine) {
     }
     state.visibility ??= 'private';
     return transaction(async client => {
+        await lockActivePlayer(client, actor.uid);
         await client.query('SELECT pg_advisory_xact_lock($1::bigint)', [(-BigInt(actor.uid)).toString()]);
         const now = Date.now();
         const existing = await client.query(`SELECT code, state FROM four_player_rooms
@@ -237,8 +248,9 @@ async function matchFourPlayer(actor, input) {
     if (input.bots === true) throw new GameError('Use Play with bots for a game against the engine.');
     const candidate = roomState(actor, input, true);
     return transaction(async client => {
-        await client.query('SELECT pg_advisory_xact_lock(2, 1)');
+        await lockActivePlayer(client, actor.uid);
         const now = Date.now();
+        for (;;) {
         const { rows } = await client.query(`SELECT code, state FROM four_player_rooms
             WHERE state->>'quick' = 'true' AND state->>'control' = $1 AND (state->>'rated')::boolean = $2
               AND COALESCE(state->>'mode', 'teams') = $5
@@ -253,6 +265,7 @@ async function matchFourPlayer(actor, input) {
             if (expire(state, now)) {
                 await recordRoomRatings(client, state);
                 await client.query('UPDATE four_player_rooms SET state = $2 WHERE code = $1', [code, state]);
+                if (state.status !== 'active' && state.status !== 'waiting') continue;
             }
             else if (!state.seats.includes(actor.uid)) {
                 state.seats[state.seats.indexOf(null)] = actor.uid;
@@ -261,12 +274,14 @@ async function matchFourPlayer(actor, input) {
             }
         } else await client.query('INSERT INTO four_player_rooms (code, state) VALUES ($1, $2)', [code, state]);
         return view(code, state, actor.uid, now, await roomPlayers(client, state));
+        }
     });
 }
 
 async function fourPlayerRoom(code, viewer, input) {
     if (!/^[a-f0-9]{32}$/.test(code)) throw new GameError('Room not found.', 404);
     return transaction(async client => {
+        if (input?.operation === 'join' && viewer?.uid) await lockActivePlayer(client, viewer.uid);
         const { rows } = await client.query('SELECT state FROM four_player_rooms WHERE code = $1 FOR UPDATE', [code]);
         if (!rows[0]) throw new GameError('Room not found.', 404);
         const { state } = rows[0];

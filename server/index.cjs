@@ -287,7 +287,9 @@ app.post('/api/games', asyncRoute(async (req, res) => {
     let rivalUid = opponent.trim();
     if (rivalUid.startsWith('@')) {
         const [player] = await findPlayers(user.uid, rivalUid);
-        if (!player) throw new GameError('No player found with that username.', 404);
+        if (!player || player.username?.toLowerCase() !== rivalUid.slice(1).toLowerCase()) {
+            throw new GameError('No player found with that username.', 404);
+        }
         rivalUid = player.uid;
     }
     const { minutes, increment, days, untimed, preset, rated, color, requestId, variant } = req.body;

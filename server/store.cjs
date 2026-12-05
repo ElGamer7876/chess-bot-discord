@@ -92,7 +92,8 @@ function validId(id, label = 'a game number') {
 async function readGame(id, uid) {
     return transaction(async client => {
         const game = await getLocked(client, validId(id));
-        const privateGame = game.state.privateGame || game.state.status === 'pending' || game.state.reason === 'challenge expired';
+        const privateGame = game.state.privateGame || game.state.status === 'pending' ||
+            (game.state.status === 'cancelled' && !game.state.history.length && game.state.challengeDeadline);
         if (privateGame && uid !== game.white_uid && uid !== game.black_uid) {
             throw new GameError('Only the players in this game can view it.', 403);
         }
@@ -483,11 +484,27 @@ async function changeFriend(uid, target, operation) {
 
 async function removeProfile(identity) {
     await transaction(async client => {
+        await client.query('SELECT pg_advisory_xact_lock(2, 1)');
+        const rooms = await client.query(`SELECT code, state FROM four_player_rooms
+            WHERE (state->'seats') ? $1 ORDER BY code FOR UPDATE`, [identity.uid]);
         const result = await client.query(
             "UPDATE players SET discord_id = 'deleted:' || uid::text, name = 'Deleted player', username = NULL, bio = '', preferences = '{}' WHERE discord_id = $1 AND uid = $2 RETURNING uid",
             [identity.id, identity.uid],
         );
         if (!result.rowCount) throw new GameError('The profile is already unavailable.', 404);
+        for (const room of rooms.rows) {
+            const state = room.state;
+            const seat = state.seats.indexOf(identity.uid);
+            state.chat = (state.chat || []).filter(message => message.color !== seat);
+            if (state.status === 'waiting') {
+                state.seats[seat] = null;
+                if (state.owner === identity.uid) {
+                    state.status = 'cancelled';
+                    state.reason = 'host closed room';
+                }
+            }
+            await client.query('UPDATE four_player_rooms SET state = $2 WHERE code = $1', [room.code, state]);
+        }
         await client.query('DELETE FROM game_requests WHERE actor = $1', [identity.uid]);
         await client.query('DELETE FROM friendships WHERE first_uid = $1 OR second_uid = $1', [identity.uid]);
         await client.query('DELETE FROM sound_packs WHERE author_uid = $1', [identity.uid]);
