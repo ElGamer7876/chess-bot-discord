@@ -16,7 +16,7 @@ function newPosition() {
             }
         }
     }
-    return { board, turn: 0, eliminated: [], points: [0, 0, 0, 0] };
+    return { board, turn: 0, eliminated: [], points: [0, 0, 0, 0], halfmoves: 0 };
 }
 
 function squareName(index) {
@@ -76,8 +76,26 @@ function attackedKings(position, color) {
     return threatened.size;
 }
 
+function attacksOnKing(position, targetColor) {
+    const king = position.board.findIndex(piece => piece?.color === targetColor && piece.role === 'k' && !piece.dead);
+    const threats = new Set();
+    if (king < 0) return threats;
+    for (const [from, piece] of position.board.entries()) {
+        if (!piece || piece.dead || piece.color === targetColor) continue;
+        if ([...moves(position, from, true)].some(move => move.to === king)) threats.add(piece.color + ':' + from);
+    }
+    return threats;
+}
+
+function finishWithSurvivor(position) {
+    const survivor = [0, 1, 2, 3].find(seat => !position.eliminated.includes(seat));
+    const points = [...position.points];
+    if (survivor !== undefined) points[survivor] += 3 * position.board.filter(piece => piece?.dead && piece.role === 'k').length;
+    return { ...position, points, finished: true };
+}
+
 function advance(position, color) {
-    if (position.eliminated.length >= 3) return { ...position, finished: true };
+    if (position.eliminated.length >= 3) return finishWithSurvivor(position);
     for (let step = 1; step <= 4; step++) {
         const seat = (color + step) % 4;
         if (position.eliminated.includes(seat)) continue;
@@ -90,7 +108,7 @@ function advance(position, color) {
 function forfeit(position, color) {
     if (position.eliminated.includes(color)) throw new Error('This player is already eliminated.');
     const board = position.board.map(piece => piece?.color === color ? { ...piece, dead: true } : piece);
-    const next = { ...position, board, eliminated: [...position.eliminated, color] };
+    const next = { ...position, board, eliminated: [...position.eliminated, color], halfmoves: 0, irreversible: true, bonus: 0 };
     return color === position.turn || next.eliminated.length >= 3 ? advance(next, color) : next;
 }
 
@@ -100,11 +118,13 @@ function applyMove(position, requested) {
     const board = position.board.map(piece => piece && { ...piece });
     const piece = board[move.from];
     const captured = board[move.to];
+    const movingPawn = piece.role === 'p';
+    const previousThreats = [0, 1, 2, 3].map(color => attacksOnKing(position, color));
     const eliminated = [...position.eliminated];
     const points = [...position.points];
-    if (captured && !captured.dead) {
-        points[piece.color] += values[captured.role];
-        if (captured.role === 'k') {
+    if (captured) {
+        if (!captured.dead || captured.role === 'k') points[piece.color] += values[captured.role];
+        if (captured.role === 'k' && !captured.dead) {
             eliminated.push(captured.color);
             for (const other of board) if (other?.color === captured.color) other.dead = true;
         }
@@ -113,9 +133,11 @@ function applyMove(position, requested) {
     const [dx, dy] = directions[piece.color];
     if (piece.role === 'p' && destination(move.to, dx, dy) < 0) piece.role = 'r';
     board[move.to] = piece;
-    const next = { ...position, board, eliminated, points };
-    const checks = attackedKings(next, piece.color);
-    if (checks >= 2) points[piece.color] += checks === 2 ? 1 : 5;
+    const next = { ...position, board, eliminated, points, halfmoves: captured || movingPawn ? 0 : (position.halfmoves || 0) + 1,
+        irreversible: !!captured || movingPawn, bonus: 0 };
+    const checks = [0, 1, 2, 3].filter(color => color !== piece.color && !eliminated.includes(color)).filter(color =>
+        [...attacksOnKing(next, color)].some(attack => !previousThreats[color].has(attack))).length;
+    if (checks >= 2) points[piece.color] += next.bonus = checks === 2 ? 1 : 5;
     return advance(next, piece.color);
 }
 

@@ -126,6 +126,7 @@ function forfeitChaturaji(state, seat, now) {
     const wasTurn = seat === state.position.turn;
     state.position = chaturaji.forfeit(state.position, seat);
     state.points = state.position.points;
+    state.repetitions = { [chaturajiKey(state.position)]: 1 };
     if (wasTurn) state.startedTurnAt = now;
     finishChaturaji(state);
 }
@@ -143,8 +144,14 @@ function makeMove(state, input, now) {
         state.history.push({ from: input.from, to: input.to, color: turn });
         state.startedTurnAt = now;
         const key = chaturajiKey(state.position);
+        if (state.position.irreversible || state.position.bonus) state.repetitions = {};
         state.repetitions[key] = (state.repetitions[key] || 0) + 1;
-        if (state.repetitions[key] >= 3) state.position.finished = true;
+        const survivors = [0, 1, 2, 3].filter(seat => !state.position.eliminated.includes(seat));
+        if (!state.position.finished && (state.repetitions[key] >= 3 || state.position.halfmoves >= 50 * survivors.length)) {
+            const deadKings = state.position.board.filter(piece => piece?.dead && piece.role === 'k').length;
+            for (const seat of survivors) state.position.points[seat] += 2 + Math.floor(deadKings * 3 / survivors.length);
+            state.position.finished = true;
+        }
         finishChaturaji(state);
         return;
     }
