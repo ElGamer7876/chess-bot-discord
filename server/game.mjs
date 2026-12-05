@@ -219,6 +219,12 @@ function play(game, uid, operation, move, now) {
         }
     } else {
         const candidate = parseVariantMove(chess, notation);
+        if (candidate && 'from' in candidate) {
+            const piece = chess.board.get(candidate.from);
+            if (piece && piece.color !== chess.turn) {
+                throw new GameError(`That is a ${piece.color} piece; you are playing ${chess.turn}. Refresh the board to see the latest move.`);
+            }
+        }
         if (!candidate || !chess.isLegal(candidate)) throw new GameError('That move is illegal in this position.');
         san = recordVariantMove(chess, normalizeMove(chess, candidate));
     }
@@ -292,3 +298,4 @@ function snapshot(game, now, current = position(game.state)) {
 }
 
 export { GameError, newGame, startGame, timeControl, categories, presetNames, play, position, expire, snapshot };
+

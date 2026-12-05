@@ -225,6 +225,8 @@ function renderGame(game) {
     const link = new ButtonBuilder().setLabel('Open board')
         .setStyle(ButtonStyle.Link).setURL(new URL('/games/' + game.id, site).href);
     const components = [new ActionRowBuilder().addComponents(link)];
+    components[0].addComponents(new ButtonBuilder().setLabel('Refresh board')
+        .setStyle(ButtonStyle.Secondary).setCustomId('chess:view:' + game.id));
     if (game.status === 'active') components[0].addComponents(new ButtonBuilder().setLabel('Play move')
         .setStyle(ButtonStyle.Primary).setCustomId('chess:play_move:' + game.id));
     if (game.status === 'pending') {
@@ -602,6 +604,7 @@ function setup(secret = configuredSecret()) {
             }
             if (button) {
                 await interaction.message.edit(message).catch(() => {});
+                if (action === 'view') return await interaction.editReply(message);
                 return await interaction.editReply('Challenge updated. ' + new URL('/games/' + game.id, site).href);
             }
             await interaction.editReply(message);
