@@ -4,10 +4,12 @@ const colors = ['Red', 'Blue', 'Yellow', 'Green'];
 const sides = ['Red and Yellow', 'Blue and Green'];
 const modeName = mode => ({ ffa: 'Free-for-All', bughouse: 'Bughouse', chaturaji: 'Chaturaji' }[mode] || 'Teams');
 const points = value => value.toLocaleString('en', { maximumFractionDigits: 1 });
-const roles = { k: ['♚', 'king'], q: ['♛', 'queen'], r: ['♜', 'rook'], b: ['♝', 'bishop'], n: ['♞', 'knight'], p: ['♟', 'pawn'] };
+const roles = { k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' };
 const files = 'abcdefghijklmn';
 const byId = name => document.getElementById('four-player-' + name);
 const squareName = (x, y) => files[x] + (y + 1);
+const isPlayable = (size, x, y) => x >= 0 && x < size && y >= 0 && y < size &&
+    (size === 8 || (x >= 3 && x <= 10) || (y >= 3 && y <= 10));
 
 function coordinates(x, y, seat, size = 14) {
     const end = size - 1;
@@ -63,10 +65,10 @@ export function createFourPlayer({ api, navigate, signedIn, embedded, boardLibra
     cells.length = 0;
     focused = null;
     board.dataset.size = size;
-    board.classList.toggle('cg-wrap', size === 8);
+    board.classList.add('cg-wrap');
     for (let y = size - 1; y >= 0; y--) {
         for (let x = 0; x < size; x++) {
-            const voidSquare = size === 14 && (x < 3 || x > 10) && (y < 3 || y > 10);
+            const voidSquare = !isPlayable(size, x, y);
             const node = document.createElement(voidSquare ? 'span' : 'button');
             if (voidSquare) node.setAttribute('aria-hidden', 'true');
             else {
@@ -206,19 +208,21 @@ export function createFourPlayer({ api, navigate, signedIn, embedded, boardLibra
                 node.toggleAttribute('data-suggestion', suggestion.includes(square));
                 node.setAttribute('aria-pressed', String(selected === square));
                 node.setAttribute('aria-label', square + (piece ?
-                    ', ' + colors[piece.color] + ' ' + roles[piece.role][1] + (piece.dead ? ', eliminated' : '') : ''));
-                if (boardSize !== 8) {
-                    node.textContent = piece ? roles[piece.role][0] : '';
-                    continue;
-                }
+                    ', ' + colors[piece.color] + ' ' + roles[piece.role] + (piece.dead ? ', eliminated' : '') : ''));
                 node.replaceChildren();
                 if (piece) {
                     const sprite = document.createElement('piece');
-                    sprite.className = roles[piece.role][1] + ' white';
+                    sprite.className = roles[piece.role] + ' white';
                     sprite.setAttribute('aria-hidden', 'true');
                     node.append(sprite);
                 }
-                for (const [edge, label] of [['rank', x === 7 ? square[1] : ''], ['file', y === 0 ? square[0] : '']]) {
+                const sideways = state.seat === 1 || state.seat === 3;
+                const rankLabel = sideways ? files[column] : row + 1;
+                const fileLabel = sideways ? row + 1 : files[column];
+                for (const [edge, label] of [
+                    ['rank', !isPlayable(boardSize, x + 1, y) ? rankLabel : ''],
+                    ['file', !isPlayable(boardSize, x, y - 1) ? fileLabel : ''],
+                ]) {
                     if (!label) continue;
                     const coordinate = document.createElement('span');
                     coordinate.className = 'coord coord-' + edge;
