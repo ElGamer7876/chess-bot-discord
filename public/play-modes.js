@@ -2,7 +2,7 @@ import { variantName } from '/variants.mjs?v=3';
 
 const byId = id => document.getElementById(id);
 
-export function createPlayModes({ api, navigate, signedIn, gameState, boardLibrary, renderSquares, promotionMove, sounds }) {
+export function createPlayModes({ api, navigate, signedIn, gameState, boardLibrary, renderSquares, promotionMove, sounds, showSuggestion }) {
     const tiles = [...document.querySelectorAll('[data-pace]:not([data-pace=custom])')];
     let inLobby = false;
     let queueBusy = false;
@@ -237,7 +237,9 @@ export function createPlayModes({ api, navigate, signedIn, gameState, boardLibra
         result.textContent = 'Analyzing position…';
         try {
             const response = await api('/api/games/' + game.id + '/analysis?ply=' + ply);
-            if (currentGame !== game.id) return;
+            const current = gameState();
+            if (currentGame !== game.id || (current.reviewPly ?? current.game?.history.length) !== ply) return;
+            showSuggestion(response.move, ply);
             if (response.terminal) {
                 result.textContent = 'This is the final position. Select an earlier move to analyze it.';
             } else {

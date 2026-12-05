@@ -516,10 +516,25 @@ function updateReviewControls() {
 
 function review(ply) {
     if (!game || !boardLibrary || sending) return;
+    byId('analysis-result').textContent = '';
     if (ply !== game.history.length) clearPremove();
     reviewPly = ply === game.history.length ? null : ply;
     showGame(game);
     byId('moves').querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
+}
+
+function showSuggestion(move, ply) {
+    if (!game || (reviewPly ?? game.history.length) !== ply) return;
+    const position = reviewPly === null ? game : boardLibrary.reviewPosition(game.history, reviewPly, game.variant, game.startFen);
+    const shapes = boardLibrary.duckDrawable(position.duck).autoShapes;
+    const coordinates = /^([a-h][1-8])([a-h][1-8])/.exec(move || '');
+    const drop = /^[pnbrq]@([a-h][1-8])$/i.exec(move || '');
+    const squares = coordinates ? [coordinates[1], coordinates[2]] : drop ? [drop[1]] : [];
+    if (squares.length) shapes.push({ orig: squares[0], ...(squares[1] && { dest: squares[1] }), brush: 'blue' });
+    lichessBoard?.setAutoShapes(shapes);
+    for (const square of byId('board').children) {
+        square.toggleAttribute('data-suggestion', squares.includes(square.dataset.square));
+    }
 }
 
 async function getGame(showErrors = true) {
@@ -1550,10 +1565,10 @@ async function initialize() {
         tv = createTv({ api, clock, boardLibrary: () => boardLibrary, renderSquares: board, internalPath, controlLabel, showPlayerName });
         tv.setActive(tvPath.test(location.pathname));
     }).catch(() => { byId('tv-status').textContent = 'Chess TV could not load. Reload and try again.'; });
-    import('/play-modes.js?v=11').then(({ createPlayModes }) => {
+    import('/play-modes.js?v=12').then(({ createPlayModes }) => {
         playModes = createPlayModes({
             api, navigate, signedIn: () => !!profile, gameState: () => ({ game, reviewPly }),
-            boardLibrary: () => boardLibrary, renderSquares: board, promotionMove, sounds: () => sounds,
+            boardLibrary: () => boardLibrary, renderSquares: board, promotionMove, sounds: () => sounds, showSuggestion,
         });
         applyRoute();
         if (game) showGame(game);

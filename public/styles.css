@@ -176,6 +176,7 @@ button:disabled{opacity:.55;cursor:default}
 .square.is-white{color:#fff7db;text-shadow:0 1px 2px #172017,0 -1px 2px #172017}
 .square[aria-pressed=true],.square:focus-visible{z-index:1;outline:3px solid #283f21;outline-offset:-4px}
 .square[data-legal]::after{content:"";position:absolute;inset:36%;background:#243c31a0;border-radius:50%;pointer-events:none}
+.square[data-suggestion]{box-shadow:inset 0 0 0 3px #2e71b9}
 .coord{position:absolute;bottom:2px;right:3px;font:650 .65rem system-ui,sans-serif;color:#25352b;text-shadow:none}
 .game-layout{grid-template-columns:minmax(155px,.68fr) minmax(0,2.25fr) minmax(190px,.9fr);grid-template-areas:"summary board panel"}
 .game-summary{grid-area:summary}
